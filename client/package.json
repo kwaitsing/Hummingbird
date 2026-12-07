@@ -1,0 +1,27 @@
+{
+  "name": "hummingbird-client",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "bun run --cwd apps/controller build && bun run --cwd apps/enddev build",
+    "typecheck": "bun run --cwd packages/ui typecheck && bun run --cwd packages/core typecheck && bun run --cwd packages/pwa typecheck && bun run --cwd apps/controller typecheck && bun run --cwd apps/enddev typecheck",
+    "dev:controller": "bun run --cwd apps/controller dev",
+    "dev:enddev": "bun run --cwd apps/enddev dev"
+  },
+  "overrides": {
+    "tar": "8.1.5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}

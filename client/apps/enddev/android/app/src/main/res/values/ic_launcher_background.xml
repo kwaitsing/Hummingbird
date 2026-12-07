@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same purple as the PWA icon (public/icon.svg). -->
+    <color name="ic_launcher_background">#6750A4</color>
+    <!-- PWA backgroundColor (client/apps/enddev/app.ts). -->
+    <color name="splash_background">#FEF7FF</color>
+</resources>

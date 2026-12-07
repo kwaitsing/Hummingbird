@@ -1,0 +1,27 @@
+{
+  "name": "hummingbird-dashboard",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "codename": "sharon",
+  "build": 1,
+  "scripts": {
+    "build": "bun run build.ts",
+    "dev": "bun run dev.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}

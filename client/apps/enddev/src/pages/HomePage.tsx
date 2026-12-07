@@ -1,0 +1,337 @@
+import { useEffect, useMemo, useState } from "react";
+import { APP_VERSION, QrScanner, readDeepLink, UpdateButton, useBusyWhile, useServerVersion, useVersionUpdater, useWakeLock } from "@hummingbird/core";
+import {
+  Button,
+  candyColor,
+  candyTone,
+  Card,
+  Chip,
+  cx,
+  EmptyState,
+  Fab,
+  Icon,
+  IconButton,
+  Shape,
+  TextField,
+  TopAppBar,
+  useToast,
+} from "@hummingbird/ui";
+import { Bridge, bridgeErrorText, outputLabel, supported } from "../lib/bridge";
+import { Hub, errorText } from "../lib/hub";
+import { profileStore } from "../lib/profile-store";
+import { Link } from "../lib/link";
+import { PhotoRequestSheet } from "../components/PhotoRequestSheet";
+import { ProfileCard } from "../components/ProfileCard";
+import { PunishmentBanner } from "../components/PunishmentBanner";
+import { TaskList } from "../components/TaskList";
+import { LockCameraSheet, LockCard } from "../components/LockCard";
+import { loadSlaveToken } from "../lib/slave-token";
+import { PairControllerDialog } from "./PairControllerDialog";
+import { useT } from "../i18n";
+import { BatteryCard } from "../components/BatteryCard";
+import { DevicePicker } from "../native/DevicePicker";
+import { isNative } from "../native/platform";
+import { useBatteryPrompt, useKeepAlive } from "../native/useNative";
+
+// The Android app bundles its assets: no web updates to pick up, and a reload would drop the toys.
+const useUpdater: typeof useVersionUpdater = isNative ? () => {} : useVersionUpdater;
+
+// The hub (group) this slave has joined, as named on the server dashboard. Updates live on rename.
+const HubNameRow = ({ name }: { name: string }) => {
+  const t = useT();
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-shape-2xl bg-surface-container-low px-5 py-3">
+      <Icon name="layers" className="size-5 shrink-0 text-on-surface-variant" />
+      <span className="shrink-0 text-sm font-semibold text-on-surface-variant">{t("group")}</span>
+      <strong className="min-w-0 flex-1 truncate text-right font-extrabold">{name}</strong>
+    </div>
+  );
+};
+
+export const HomePage = () => {
+  const bridge = useMemo(() => new Bridge(), []);
+  const hub = useMemo(() => new Hub(profileStore), []);
+  const link = useMemo(() => new Link(bridge, hub), [bridge, hub]);
+  const [, update] = useState(0);
+  const [input, setInput] = useState(() => readDeepLink() ?? "");
+  const [pairing, setPairing] = useState(() => readDeepLink() !== null);
+  const [scanning, setScanning] = useState(false);
+  const [controllerLink, setControllerLink] = useState<string | null>(null);
+  const [requestingController, setRequestingController] = useState(false);
+  const [lockCamera, setLockCamera] = useState(false);
+  const t = useT();
+  const toast = useToast();
+  const server = useServerVersion();
+  useBusyWhile(link.status === "linked" || bridge.toys.length > 0);
+  // The Android app keeps running with the screen off (foreground service), so it does not hold the screen on.
+  useWakeLock(link.status === "linked" && !isNative);
+  useUpdater({ refreshServer: link.refreshVersion });
+  useKeepAlive(link, bridge);
+  const battery = useBatteryPrompt(link.status === "linked");
+  const title = t("appTitle");
+  useEffect(() => { document.title = title; }, [title]);
+
+  useEffect(() => {
+    const onDeepLink = () => {
+      const value = readDeepLink();
+      if (value === null) return;
+      setInput(value);
+      setPairing(true);
+      setScanning(false);
+      history.replaceState(history.state, "", location.pathname + location.search);
+    };
+    onDeepLink();
+    window.addEventListener("hashchange", onDeepLink);
+    return () => window.removeEventListener("hashchange", onDeepLink);
+  }, []);
+
+  useEffect(() => {
+    if (!supported) return;
+    let active = true;
+    const changed = () => {
+      if (active) update((n) => n + 1);
+    };
+    bridge.change = changed;
+    link.change = changed;
+    bridge.error = toast;
+    hub.change = changed;
+    hub.notify = toast;
+    // The slave token goes into hello, so it is loaded before the link opens. Without it there is no chastity lock.
+    void hub.load().catch((e) => toast(errorText(e)))
+      .then(() => loadSlaveToken().then((token) => { hub.lock.token = token; }, (e) => toast(errorText(e))))
+      .then(() => { if (active) return link.restore(); });
+    void bridge.initialize().catch((e) => toast(bridgeErrorText(e)));
+    const onPageHide = () => link.stopLocal();
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      active = false;
+      window.removeEventListener("pagehide", onPageHide);
+      link.dispose();
+      bridge.change = () => {};
+      hub.change = () => {};
+    };
+  }, [bridge, hub, link, toast]);
+
+  const pair = async (value: string) => {
+    setScanning(false);
+    try {
+      await link.pair(value);
+      setInput("");
+      setPairing(false);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+
+  const pairController = async () => {
+    setRequestingController(true);
+    try {
+      setControllerLink((await link.requestController()).link);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setRequestingController(false);
+    }
+  };
+
+  if (!supported) {
+    return (
+      <>
+        <TopAppBar title={t("appTitle")} client={APP_VERSION} server={server} trailing={<UpdateButton />} />
+        <EmptyState icon="bluetooth" label={t("unsupported")} />
+      </>
+    );
+  }
+
+  if (hub.bridgeId && !hub.profileReady) {
+    return (
+      <>
+        <TopAppBar title={t("joinGroup")} client={APP_VERSION} server={server} trailing={<UpdateButton />} />
+        <main className="mx-auto flex w-full max-w-xl flex-col gap-4 p-5 md:max-w-4xl">
+          <p className="text-sm text-on-surface-variant">{t("profileRequired")}</p>
+          <ProfileCard hub={hub} />
+          {hub.hubName && <HubNameRow name={hub.hubName} />}
+          <Button variant="text" onClick={() => void link.unpair()}>{t("leaveGroup")}</Button>
+        </main>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <TopAppBar title={t("appTitle")} client={APP_VERSION} server={server} trailing={<UpdateButton />} />
+      <main className="mx-auto flex w-full max-w-xl flex-col gap-6 px-5 pt-5 pb-32 lg:max-w-5xl">
+        <Card className="flex flex-col gap-4 p-5 shadow-elevation-1">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-extrabold">{t("link")}</h2>
+            <Chip tone={link.status === "linked" ? "ok" : "neutral"}>{t(`status.${link.status}`)}</Chip>
+          </div>
+          {link.url && (
+            <div className="flex flex-col gap-3">
+              <span className="truncate rounded-shape-xl bg-surface-container-lowest px-4 py-3 font-mono text-sm font-semibold">
+                {new URL(link.url).host}
+              </span>
+              <div className="flex flex-wrap gap-2 [&>button]:whitespace-nowrap">
+                {link.status === "replaced" && (
+                  <Button variant="tonal" onClick={link.resume}>
+                    <Icon name="refresh" className="size-5" /> {t("resume")}
+                  </Button>
+                )}
+                {link.status === "linked" && (
+                  <Button variant="tonal" disabled={requestingController} onClick={() => void pairController()}>
+                    <Icon name="qr" className="size-5" /> {t("pairMaster")}
+                  </Button>
+                )}
+                <Button variant="tonal" onClick={() => void link.unpair()}>
+                  {t("unpair")}
+                </Button>
+              </div>
+            </div>
+          )}
+          {(!link.url || pairing) && (
+            <div className="flex flex-col gap-4">
+              <TextField
+                id="pair-url"
+                label={t("deviceUrl")}
+                type="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="https://…/device/…"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button onClick={() => void pair(input)}>{t("pair")}</Button>
+                <IconButton icon="qr" label={t("scanQr")} tonal onClick={() => setScanning(true)} />
+                {link.url && (
+                  <Button
+                    variant="text"
+                    onClick={() => {
+                      setPairing(false);
+                      setInput("");
+                    }}
+                  >
+                    {t("cancel")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {battery.show && <BatteryCard onAllow={battery.allow} onDismiss={battery.dismiss} />}
+
+        {hub.bridgeId && <ProfileCard hub={hub} collapsible />}
+        {hub.bridgeId && hub.hubName && <HubNameRow name={hub.hubName} />}
+
+        {hub.punishing !== null && <PunishmentBanner until={hub.punishing} />}
+
+        {hub.bridgeId && <TaskList hub={hub} />}
+
+        {hub.bridgeId && hub.lock.lock && <LockCard lock={hub.lock} onPhotograph={() => setLockCamera(true)} />}
+
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="min-w-0 flex-1 text-xl font-extrabold">{t("toys")}</h2>
+          {hub.bridgeId && hub.lock.supported && !hub.lock.lock && (
+            <Button variant="tonal" onClick={hub.lock.add}>
+              <Icon name="lock" className="size-5" /> {t("addLock")}
+            </Button>
+          )}
+          <Button variant="tonal" onClick={() => void bridge.stop().catch((e) => toast(bridgeErrorText(e)))} disabled={!bridge.toys.length || hub.punishing !== null}>
+            {t("stopAll")}
+          </Button>
+        </div>
+
+        {!bridge.toys.length && <EmptyState icon="bluetooth" label={t("noToys")} />}
+
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start">
+        {bridge.toys.map((toy, toyIndex) => {
+          const tone = candyTone(toyIndex);
+          return (
+            <Card key={toy.id} className={cx("flex flex-col gap-4 p-5 shadow-elevation-1", hub.punishing !== null && "anim-pulse")}>
+              <div className="flex items-center gap-3">
+                <Shape kind="cookie" className="size-12 bg-primary-container text-on-primary-container text-xl font-extrabold">
+                  <span aria-hidden="true">{Array.from(toy.name.trim())[0]?.toLocaleUpperCase() || "?"}</span>
+                </Shape>
+                <h3 className="min-w-0 flex-1 truncate text-lg font-extrabold">{toy.name}</h3>
+                {toy.battery !== undefined && (
+                  <Chip tone="sky" title={t("battery")}>
+                    <Icon name="battery" className="size-4" />
+                    {toy.battery}%
+                  </Chip>
+                )}
+              </div>
+              {toy.features.flatMap((feature) =>
+                Object.entries(feature.output ?? {}).map(([name, spec]) => {
+                  const index = feature.index;
+                  const value = toy.levels[`${index}:${name}`] ?? 0;
+                  const max = Math.max(Math.abs(spec.value[0] ?? 0), Math.abs(spec.value[1] ?? 1));
+                  const level = Math.min(Math.abs(value), max || 1);
+                  return (
+                    <div key={`${index}:${name}`} className="flex flex-col gap-2 rounded-shape-2xl bg-surface-container-lowest p-4">
+                      <div className="flex items-center justify-between gap-2 text-sm font-bold">
+                        <span>{feature.description || outputLabel(name)}</span>
+                        <span className="rounded-full bg-surface-container-highest px-2.5 py-0.5 font-extrabold tabular-nums">
+                          {value} / {max}
+                        </span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-label={`${toy.name} ${feature.description || outputLabel(name)}`}
+                        aria-valuemin={0}
+                        aria-valuemax={max || 1}
+                        aria-valuenow={level}
+                        className="h-4 w-full overflow-hidden rounded-full bg-surface-container-highest"
+                      >
+                        <div
+                          className="h-full rounded-full transition-[width] duration-(--duration-default) ease-spring motion-reduce:transition-none"
+                          style={{ width: `${(level / (max || 1)) * 100}%`, backgroundColor: candyColor(tone) }}
+                        />
+                      </div>
+                    </div>
+                  );
+                }),
+              )}
+              <div className="flex justify-end">
+                <Button variant="tonal" disabled={hub.punishing !== null} onClick={() => void bridge.stop(toy.id).catch((e) => toast(bridgeErrorText(e)))}>
+                  {t("stop")}
+                </Button>
+              </div>
+            </Card>
+          );
+        })}
+        </div>
+      </main>
+
+      {scanning && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim/55 p-5" role="dialog" aria-modal="true" aria-label={t("scanQr")}>
+          <div className="w-full max-w-md rounded-shape-4xl bg-surface-container-high p-5 shadow-elevation-3">
+            <div className="flex items-center justify-between pb-3 pl-2">
+              <h2 className="text-lg font-extrabold">{t("scanQr")}</h2>
+              <IconButton icon="close" label={t("close")} onClick={() => setScanning(false)} />
+            </div>
+            <div className="h-72 overflow-hidden rounded-shape-3xl bg-surface-container-highest">
+              <QrScanner
+                onResult={(value) => void pair(value)}
+                onError={(e) => {
+                  setScanning(false);
+                  toast(e.message);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {hub.request && <PhotoRequestSheet hub={hub} request={hub.request} />}
+
+      {lockCamera && hub.bridgeId && <LockCameraSheet lock={hub.lock} onClose={() => setLockCamera(false)} />}
+
+      <PairControllerDialog link={controllerLink} onDismiss={() => setControllerLink(null)} />
+
+      {isNative && <DevicePicker />}
+
+      <Fab icon="add" label={t("addToy")} extended pulse={bridge.scanRequested} onClick={() => void bridge.scan().catch((e) => toast(bridgeErrorText(e)))} />
+    </>
+  );
+};

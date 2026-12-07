@@ -1,0 +1,343 @@
+import { t } from "../i18n";
+import { COVER_EDGE, PHOTO_EDGE, processImage } from "./image";
+import { LockClient } from "./lock";
+import type { TaskStatus, Wire } from "./protocol";
+
+// Hub mode: the welcome carried a bridge id. Profile (name, cover) is kept in IndexedDB and re-sent on every welcome,
+// because the server gives each link a new bridge id and holds covers and photos in memory only.
+export const NAME_MAX = 32;
+export const parseName = (value: string): string | null => {
+  const name = value.trim();
+  const length = Array.from(name).length;
+  return length >= 1 && length <= NAME_MAX ? name : null;
+};
+
+export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export interface StoredProfile {
+  name: string | null;
+  cover: Blob | null;
+}
+
+// Where the profile is kept between sessions. The app supplies an IndexedDB-backed store; tests supply a memory one.
+export interface ProfileStore {
+  get: () => Promise<StoredProfile | undefined>;
+  put: (profile: StoredProfile) => Promise<void>;
+}
+
+export interface PhotoRequest {
+  id: string;
+  deadline: number;
+  /** An upload is in flight. */
+  sending: boolean;
+  /** The photo is uploaded and the controllers are voting. */
+  sent: boolean;
+}
+
+export interface SlaveTask {
+  id: string;
+  text: string;
+  status: TaskStatus;
+  /** Delivery time (ms). */
+  assignedAt: number | null;
+  /** Due time (ms), or null without a time limit. */
+  due: number | null;
+  /** A proof photo is stored on the server (set from the upload on). Older servers omit it. */
+  photo?: boolean;
+  /** End of the masters' review of the proof photo (ms), or null/undefined before the upload. */
+  reviewDeadline?: number | null;
+}
+
+// Known upload statuses of the server's bridge routes; anything else shows the status code.
+const failureText = (status: number): string => {
+  if (status === 409) return t("tooLate");
+  if (status === 404) return t("slaveNotFound");
+  if (status === 413) return t("imageTooLarge");
+  if (status === 415) return t("unsupportedImage");
+  return t("uploadFailed", { status });
+};
+
+const vibrate = (pattern: number[]) => {
+  if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+    try { navigator.vibrate(pattern); } catch { /* Vibration is a hint; some browsers refuse it. */ }
+  }
+};
+
+export class Hub {
+  /** Null on direct channels and while unlinked. */
+  bridgeId: string | null = null;
+  /** Private per-connection HTTP capability; never shared with Masters. */
+  private bridgeHttp: string | null = null;
+  /** Name of the hub channel (set on the server dashboard). Null on direct channels, while unlinked, or from older servers. */
+  hubName: string | null = null;
+  name: string | null = null;
+  cover: Blob | null = null;
+  profileReady = false;
+  onProfileReady: () => void = () => {};
+  request: PhotoRequest | null = null;
+  /** Punishment end time in ms, or null. */
+  punishing: number | null = null;
+  /** Tasks the masters voted to give this slave, oldest first. */
+  tasks: SlaveTask[] = [];
+  change: () => void = () => {};
+  notify: (message: string) => void = () => {};
+  private send: (message: Wire) => void = () => {};
+  // HTTP base for this hub's bridge routes, e.g. https://host/bridge/<joinKey>. Null when unpaired.
+  private base: () => string | null = () => null;
+  /** Chastity lock of this slave (hub only). */
+  readonly lock = new LockClient({
+    send: (message) => this.send(message),
+    base: () => this.base(),
+    bridgeId: () => this.bridgeHttp,
+    change: () => this.change(),
+    notify: (message) => this.notify(message),
+  });
+
+  constructor(private store: ProfileStore) {}
+
+  attach = (send: (message: Wire) => void, base: () => string | null) => {
+    this.send = send;
+    this.base = base;
+  };
+
+  load = async () => {
+    const stored = await this.store.get();
+    this.name = stored?.name ?? null;
+    this.cover = stored?.cover ?? null;
+    this.change();
+  };
+
+  private persist = () => this.store.put({ name: this.name, cover: this.cover }).catch((error) => this.notify(errorText(error)));
+
+  // Called on every welcome. `bridgeId` is null for a direct channel.
+  welcome = (bridgeId: string | null, hubName: string | null = null, bridgeHttp: string | null = null) => {
+    this.coverUploaded = false;
+    this.bridgeId = bridgeId;
+    this.bridgeHttp = bridgeHttp;
+    this.hubName = bridgeId === null ? null : hubName;
+    this.request = null;
+    this.punishing = null;
+    // Tasks belong to the server link: a new link (new bridge id) starts with none.
+    this.tasks = [];
+    // The server sends the lock state right after the welcome.
+    this.lock.reset();
+    this.profileReady = false;
+    this.change();
+    if (bridgeId === null) return;
+    if (this.name !== null) this.send({ type: "profile", name: this.name });
+    if (this.cover) void this.uploadCover(this.cover).then(() => this.completeProfile()).catch((error) => this.notify(errorText(error)));
+  };
+
+  // Called when the link closes. Stored profile data stays.
+  reset = () => {
+    this.coverUploaded = false;
+    this.bridgeId = null;
+    this.bridgeHttp = null;
+    this.hubName = null;
+    this.profileReady = false;
+    this.request = null;
+    this.punishing = null;
+    // Tasks belong to the server link: a new link (new bridge id) starts with none.
+    this.tasks = [];
+    this.lock.reset();
+    this.change();
+  };
+
+  handle = (m: Wire) => {
+    if (this.lock.handle(m)) return;
+    if (m.type === "photo.request") {
+      this.request = { id: String(m.request), deadline: Number(m.deadline), sending: false, sent: false };
+      vibrate([300, 150, 300]);
+      this.change();
+    } else if (m.type === "photo.timeout") {
+      if (this.request?.id === m.request) {
+        this.request = null;
+        this.notify(t("timedOut"));
+        this.change();
+      }
+    } else if (m.type === "verdict") {
+      if (this.request?.id === m.request) this.request = null;
+      this.notify(t(m.result === "approved" ? "approved" : "rejected"));
+      this.change();
+    } else if (m.type === "punish") {
+      this.punishing = Number(m.until);
+      this.change();
+    } else if (m.type === "punish.end") {
+      this.punishing = null;
+      this.change();
+    } else if (m.type === "task") {
+      // Validated by parseLinkMessage.
+      const task = m.task as SlaveTask;
+      const previous = this.tasks.find((existing) => existing.id === task.id);
+      this.tasks = previous ? this.tasks.map((existing) => (existing.id === task.id ? task : existing)) : [...this.tasks, task];
+      if (!previous) {
+        vibrate([200, 100, 200]);
+        this.notify(t("newTask"));
+      } else if (previous.status !== task.status && task.status === "done") {
+        this.notify(t("taskApprovedNotice"));
+      } else if (previous.status !== task.status && task.status === "failed") {
+        // The punishment frame follows from the server.
+        this.notify(t("taskFailedNotice"));
+      }
+      this.change();
+    } else if (m.type === "hub.name") {
+      if (this.bridgeId !== null) this.hubName = String(m.name);
+      this.change();
+    }
+  };
+
+  // Returns false when the name is not 1–32 characters. Re-sent to the server on every welcome.
+  setName = (value: string): boolean => {
+    const name = parseName(value);
+    if (name === null) return false;
+    this.name = name;
+    void this.persist();
+    if (this.bridgeId) this.send({ type: "profile", name });
+    this.change();
+    this.completeProfile();
+    return true;
+  };
+
+  private coverUploaded = false;
+  private completeProfile = () => {
+    if (!this.bridgeId || !this.name || !this.cover || !this.coverUploaded || this.profileReady) return;
+    this.profileReady = true;
+    this.onProfileReady();
+    this.change();
+  };
+
+  // Preserve the full image; cover cards crop only for display.
+  setCover = async (source: Blob) => {
+    const image = await processImage(source, { square: false, edge: COVER_EDGE, preserveSize: true });
+    this.cover = image;
+    await this.persist();
+    this.change();
+    if (this.bridgeId) {
+      await this.uploadCover(image);
+      this.completeProfile();
+    }
+  };
+
+  removeCover = async () => {
+    this.profileReady = false;
+    this.coverUploaded = false;
+    this.cover = null;
+    await this.persist();
+    this.change();
+    const base = this.base();
+    if (!this.bridgeHttp || !base) return;
+    const response = await fetch(`${base}/${this.bridgeHttp}/cover`, { method: "DELETE" });
+    if (!response.ok) throw new Error(failureText(response.status));
+  };
+
+  private uploadCover = async (image: Blob) => {
+    const base = this.base();
+    if (!this.bridgeHttp || !base) return;
+    const bridgeId = this.bridgeHttp;
+    const response = await fetch(`${base}/${bridgeId}/cover`, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: image });
+    if (!response.ok) throw new Error(failureText(response.status));
+    if (this.bridgeHttp === bridgeId) this.coverUploaded = true;
+  };
+
+  // Acknowledges a task. Updated locally at once; the server echoes the task.
+  acknowledgeTask = (id: string) => {
+    const task = this.tasks.find((candidate) => candidate.id === id);
+    if (!task || task.status !== "assigned" || !this.bridgeId) return;
+    this.send({ type: "task.ack", task: id });
+    this.tasks = this.tasks.map((candidate) => (candidate.id === id ? { ...candidate, status: "acknowledged" } : candidate));
+    this.change();
+  };
+
+  /** Id of the task whose proof photo is being uploaded, or null. */
+  finishing: string | null = null;
+
+  // Finishes a task by uploading its proof photo; the server starts the masters' review (any reject fails the task
+  // and punishes) and echoes the task. Resolves true when the sheet can close (sent, or the task is gone or its proof
+  // was already sent) and false on a retryable failure.
+  finishTask = async (id: string, source: Blob): Promise<boolean> => {
+    const base = this.base();
+    const bridgeId = this.bridgeHttp;
+    const task = this.tasks.find((candidate) => candidate.id === id);
+    if (!task || (task.status !== "assigned" && task.status !== "acknowledged") || !bridgeId || !base) return true;
+    if (this.finishing !== null) return false;
+    this.finishing = id;
+    this.change();
+    try {
+      const image = await processImage(source, { square: false, edge: PHOTO_EDGE });
+      const response = await fetch(`${base}/${bridgeId}/task/${id}`, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: image });
+      if (response.ok) {
+        // The server's `task` frame (status "review", then the verdict) carries the state; nothing to guess here.
+        return true;
+      }
+      if (response.status === 409 || response.status === 404) {
+        this.notify(t("taskClosed"));
+        return true;
+      }
+      this.notify(failureText(response.status));
+      return false;
+    } catch (error) {
+      this.notify(errorText(error));
+      return false;
+    } finally {
+      this.finishing = null;
+      this.change();
+    }
+  };
+
+  // The proof photo this slave sent for a task, or null.
+  fetchTaskPhoto = async (id: string): Promise<Blob | null> => {
+    const base = this.base();
+    if (!this.bridgeHttp || !base) return null;
+    const response = await fetch(`${base}/${this.bridgeHttp}/task/${id}`, { cache: "no-store" });
+    return response.ok ? response.blob() : null;
+  };
+
+  // Rejects the open request. The server starts the punishment in reply.
+  refuse = () => {
+    const current = this.request;
+    if (!current || current.sending) return;
+    this.send({ type: "photo.reject", request: current.id });
+    this.request = null;
+    this.change();
+  };
+
+  // Processes and uploads the photo for the open request. The sheet stays open on a retryable failure.
+  submit = async (source: Blob) => {
+    const current = this.request;
+    const base = this.base();
+    const bridgeHttp = this.bridgeHttp;
+    if (!current || current.sending || current.sent || !bridgeHttp || !base) return;
+    if (Date.now() >= current.deadline) {
+      this.request = null;
+      this.notify(t("tooLate"));
+      this.change();
+      return;
+    }
+    current.sending = true;
+    this.change();
+    try {
+      const image = await processImage(source, { square: false, edge: PHOTO_EDGE });
+      const response = await fetch(`${base}/${bridgeHttp}/photo/${current.id}`, {
+        method: "PUT",
+        headers: { "content-type": "image/jpeg" },
+        body: image,
+      });
+      if (this.request !== current) return;
+      if (response.ok) {
+        current.sending = false;
+        current.sent = true;
+      } else if (response.status === 409 || response.status === 404) {
+        this.request = null;
+        this.notify(t(response.status === 409 ? "tooLate" : "requestClosed"));
+      } else {
+        current.sending = false;
+        this.notify(failureText(response.status));
+      }
+    } catch (error) {
+      if (this.request === current) current.sending = false;
+      this.notify(errorText(error));
+    } finally {
+      this.change();
+    }
+  };
+}

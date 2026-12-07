@@ -1,0 +1,41 @@
+# Hummingbird edge: one Caddy container serving both PWAs, selected by Host header.
+# Build context is the repo root. Put the hostnames in deploy/.env (see .env.example); Compose reads it from this directory.
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# The outer TLS proxy forwards both hostnames to 127.0.0.1:${PORT:-8090}, with the Host header preserved.
+
+services:
+  hummingbird-client:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:${PORT:-8090}:8080"
+    environment:
+      # Public hostnames without scheme or port, e.g. controller.example.com and bridge.example.com.
+      CONTROLLER_HOST: ${CONTROLLER_HOST:?set CONTROLLER_HOST in deploy/.env}
+      ENDDEV_HOST: ${ENDDEV_HOST:?set ENDDEV_HOST in deploy/.env}
+    # The image is static files plus Caddy. Caddy's state lives in tmpfs, so nothing else needs to be writable.
+    # Docker mounts tmpfs root-owned by default, so the non-root Caddy user needs a world-writable
+    # sticky dir to create its state. Compose takes mode as decimal: 1023 is octal 1777.
+    read_only: true
+    volumes:
+      - type: tmpfs
+        target: /data
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /config
+        tmpfs:
+          mode: 1023
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Each site must answer its own Host header; the apps' index.html is served for "/".
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header \"Host: $$CONTROLLER_HOST\" http://127.0.0.1:8080/ && wget -q -O /dev/null --header \"Host: $$ENDDEV_HOST\" http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped

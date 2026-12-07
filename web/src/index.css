@@ -1,0 +1,520 @@
+/* Dashboard stylesheet. Token block is identical to client/packages/ui/src/theme.css; keep the two in sync. */
+@import "tailwindcss";
+
+/*
+ * Material 3 baseline purple scheme with Expressive shapes and motion.
+ * Legacy peach/sky roles alias the standard tonal palette.
+ * Every color role resolves through --md-* variables that switch with prefers-color-scheme. Apps may retarget the
+ * hero accent by overriding --md-accent* on :root after this file (see the app stylesheets).
+ */
+@theme {
+  /* Rounded system stack. Named faces are used only when installed locally; nothing is fetched. */
+  --font-sans:
+    "Nunito", "Quicksand", "SF Pro Rounded", ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-weight-medium: 600;
+  --font-weight-semibold: 700;
+  --font-weight-bold: 800;
+  --font-weight-extrabold: 900;
+
+  --color-primary: var(--md-primary);
+  --color-on-primary: var(--md-on-primary);
+  --color-primary-container: var(--md-primary-container);
+  --color-on-primary-container: var(--md-on-primary-container);
+  --color-secondary: var(--md-secondary);
+  --color-on-secondary: var(--md-on-secondary);
+  --color-secondary-container: var(--md-secondary-container);
+  --color-on-secondary-container: var(--md-on-secondary-container);
+  --color-tertiary: var(--md-tertiary);
+  --color-on-tertiary: var(--md-on-tertiary);
+  --color-tertiary-container: var(--md-tertiary-container);
+  --color-on-tertiary-container: var(--md-on-tertiary-container);
+  --color-peach: var(--md-peach);
+  --color-on-peach: var(--md-on-peach);
+  --color-peach-container: var(--md-peach-container);
+  --color-on-peach-container: var(--md-on-peach-container);
+  --color-sky: var(--md-sky);
+  --color-on-sky: var(--md-on-sky);
+  --color-sky-container: var(--md-sky-container);
+  --color-on-sky-container: var(--md-on-sky-container);
+  --color-error: var(--md-error);
+  --color-on-error: var(--md-on-error);
+  --color-error-container: var(--md-error-container);
+  --color-on-error-container: var(--md-on-error-container);
+  --color-accent: var(--md-accent);
+  --color-on-accent: var(--md-on-accent);
+  --color-accent-container: var(--md-accent-container);
+  --color-on-accent-container: var(--md-on-accent-container);
+  --color-surface: var(--md-surface);
+  --color-on-surface: var(--md-on-surface);
+  --color-on-surface-variant: var(--md-on-surface-variant);
+  --color-outline: var(--md-outline);
+  --color-outline-variant: var(--md-outline-variant);
+  --color-surface-container-lowest: var(--md-surface-container-lowest);
+  --color-surface-container-low: var(--md-surface-container-low);
+  --color-surface-container: var(--md-surface-container);
+  --color-surface-container-high: var(--md-surface-container-high);
+  --color-surface-container-highest: var(--md-surface-container-highest);
+  --color-inverse-surface: var(--md-inverse-surface);
+  --color-inverse-on-surface: var(--md-inverse-on-surface);
+  --color-scrim: var(--md-scrim);
+
+  /* Expressive shape scale: larger corners, pills for controls. */
+  --radius-shape-xs: 8px;
+  --radius-shape-sm: 12px;
+  --radius-shape-md: 16px;
+  --radius-shape-lg: 22px;
+  --radius-shape-xl: 28px;
+  --radius-shape-2xl: 32px;
+  --radius-shape-3xl: 40px;
+  --radius-shape-4xl: 48px;
+  --radius-press: 14px;
+
+  /* Springy motion. Spatial presets are underdamped (overshoot); effect presets are critically damped. */
+  --ease-spring-fast: linear(0, 0.0743, 0.2461, 0.453, 0.6529, 0.8211, 0.9471, 1.0304, 1.0765, 1.0938, 1.0914, 1.0774, 1.0584, 1.0389, 1.0218, 1.0085, 0.9993, 0.9938, 0.9914, 0.9911, 0.9921, 0.9938, 0.9957, 0.9974, 0.9988, 0.9998, 1.0004, 1.0008, 1.0009, 1.0008, 1.0006, 1.0005, 1.0003, 1.0002, 1, 1, 0.9999, 0.9999, 0.9999, 0.9999, 1);
+  --ease-spring-default: linear(0, 0.0621, 0.1967, 0.3519, 0.4998, 0.6278, 0.7318, 0.8125, 0.8728, 0.9165, 0.9472, 0.968, 0.9818, 0.9906, 0.9959, 0.999, 1.0006, 1.0013, 1.0015, 1.0015, 1.0013, 1.001, 1.0008, 1.0006, 1.0004, 1.0003, 1.0002, 1.0001, 1.0001, 1.0001, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+  --ease-spring-slow: linear(0, 0.0602, 0.1913, 0.3435, 0.4897, 0.6172, 0.7217, 0.8035, 0.8653, 0.9104, 0.9424, 0.9645, 0.9793, 0.9889, 0.9948, 0.9983, 1.0002, 1.0012, 1.0015, 1.0015, 1.0013, 1.0011, 1.0009, 1.0007, 1.0005, 1.0004, 1.0002, 1.0002, 1.0001, 1.0001, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+  --ease-spring: var(--ease-spring-default);
+  --ease-effects: linear(0, 0.0902, 0.2642, 0.4422, 0.594, 0.7127, 0.8009, 0.8641, 0.9084, 0.9389, 0.9596, 0.9734, 0.9826, 0.9887, 0.9927, 0.9953, 0.997, 0.9981, 0.9988, 0.9992, 0.9995, 0.9997, 0.9998, 0.9999, 0.9999, 0.9999, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  --duration-fast: 220ms;
+  --duration-default: 420ms;
+  --duration-slow: 640ms;
+
+  --shadow-elevation-1: 0 1px 2px color-mix(in srgb, var(--md-shadow) 16%, transparent);
+  --shadow-elevation-2: 0 6px 14px -4px color-mix(in srgb, var(--md-shadow) 26%, transparent);
+  --shadow-elevation-3: 0 12px 26px -8px color-mix(in srgb, var(--md-shadow) 40%, transparent),
+    0 2px 6px color-mix(in srgb, var(--md-shadow) 14%, transparent);
+}
+
+/* Light palette (default). */
+:root {
+  color-scheme: light;
+  --md-shadow: #000000;
+  --md-primary: #6750a4;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #eaddff;
+  --md-on-primary-container: #21005d;
+  --md-secondary: #625b71;
+  --md-on-secondary: #ffffff;
+  --md-secondary-container: #e8def8;
+  --md-on-secondary-container: #1d192b;
+  --md-tertiary: #7d5260;
+  --md-on-tertiary: #ffffff;
+  --md-tertiary-container: #ffd8e4;
+  --md-on-tertiary-container: #31111d;
+  --md-peach: var(--md-tertiary);
+  --md-on-peach: var(--md-on-tertiary);
+  --md-peach-container: var(--md-tertiary-container);
+  --md-on-peach-container: var(--md-on-tertiary-container);
+  --md-sky: var(--md-secondary);
+  --md-on-sky: var(--md-on-secondary);
+  --md-sky-container: var(--md-secondary-container);
+  --md-on-sky-container: var(--md-on-secondary-container);
+  --md-error: #b3261e;
+  --md-on-error: #ffffff;
+  --md-error-container: #f9dedc;
+  --md-on-error-container: #410e0b;
+  --md-surface: #fef7ff;
+  --md-on-surface: #1d1b20;
+  --md-on-surface-variant: #49454f;
+  --md-outline: #79747e;
+  --md-outline-variant: #cac4d0;
+  --md-surface-container-lowest: #ffffff;
+  --md-surface-container-low: #f7f2fa;
+  --md-surface-container: #f3edf7;
+  --md-surface-container-high: #ece6f0;
+  --md-surface-container-highest: #e6e0e9;
+  --md-inverse-surface: #322f35;
+  --md-inverse-on-surface: #f5eff7;
+  --md-scrim: #000000;
+}
+
+/* Material dark scheme with tonal surface elevation. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --md-shadow: #000000;
+    --md-primary: #d0bcff;
+    --md-on-primary: #381e72;
+    --md-primary-container: #4f378b;
+    --md-on-primary-container: #eaddff;
+    --md-secondary: #ccc2dc;
+    --md-on-secondary: #332d41;
+    --md-secondary-container: #4a4458;
+    --md-on-secondary-container: #e8def8;
+    --md-tertiary: #efb8c8;
+    --md-on-tertiary: #492532;
+    --md-tertiary-container: #633b48;
+    --md-on-tertiary-container: #ffd8e4;
+    --md-error: #f2b8b5;
+    --md-on-error: #601410;
+    --md-error-container: #8c1d18;
+    --md-on-error-container: #f9dedc;
+    --md-surface: #141218;
+    --md-on-surface: #e6e0e9;
+    --md-on-surface-variant: #cac4d0;
+    --md-outline: #938f99;
+    --md-outline-variant: #49454f;
+    --md-surface-container-lowest: #0f0d13;
+    --md-surface-container-low: #1d1b20;
+    --md-surface-container: #211f26;
+    --md-surface-container-high: #2b2930;
+    --md-surface-container-highest: #36343b;
+    --md-inverse-surface: #e6e0e9;
+    --md-inverse-on-surface: #322f35;
+    --md-scrim: #000000;
+  }
+}
+
+/* Hero accent (default: primary). Apps retarget this after importing the theme. */
+:root {
+  --md-accent: var(--md-primary);
+  --md-on-accent: var(--md-on-primary);
+  --md-accent-container: var(--md-primary-container);
+  --md-on-accent-container: var(--md-on-primary-container);
+  --md-hero-a: var(--md-accent-container);
+  --md-hero-b: var(--md-primary-container);
+  --md-hero-c: var(--md-peach-container);
+}
+
+/* Legacy hero utility uses a standard tonal container. */
+@utility candy-hero {
+  background-color: var(--md-accent-container);
+}
+
+/* Cookie, flower and squircle outlines. Same point count, so they morph through clip-path transitions. */
+@utility shape-squircle {
+  clip-path: polygon(100.00% 50.00%, 99.95% 62.79%, 99.79% 68.06%, 99.52% 72.08%, 99.14% 75.44%, 98.66% 78.35%, 98.06% 80.93%, 97.35% 83.25%, 96.53% 85.36%, 95.59% 87.27%, 94.54% 89.01%, 93.35% 90.60%, 92.04% 92.04%, 90.60% 93.35%, 89.01% 94.54%, 87.27% 95.59%, 85.36% 96.53%, 83.25% 97.35%, 80.93% 98.06%, 78.35% 98.66%, 75.44% 99.14%, 72.08% 99.52%, 68.06% 99.79%, 62.79% 99.95%, 50.00% 100.00%, 37.21% 99.95%, 31.94% 99.79%, 27.92% 99.52%, 24.56% 99.14%, 21.65% 98.66%, 19.07% 98.06%, 16.75% 97.35%, 14.64% 96.53%, 12.73% 95.59%, 10.99% 94.54%, 9.40% 93.35%, 7.96% 92.04%, 6.65% 90.60%, 5.46% 89.01%, 4.41% 87.27%, 3.47% 85.36%, 2.65% 83.25%, 1.94% 80.93%, 1.34% 78.35%, 0.86% 75.44%, 0.48% 72.08%, 0.21% 68.06%, 0.05% 62.79%, 0.00% 50.00%, 0.05% 37.21%, 0.21% 31.94%, 0.48% 27.92%, 0.86% 24.56%, 1.34% 21.65%, 1.94% 19.07%, 2.65% 16.75%, 3.47% 14.64%, 4.41% 12.73%, 5.46% 10.99%, 6.65% 9.40%, 7.96% 7.96%, 9.40% 6.65%, 10.99% 5.46%, 12.73% 4.41%, 14.64% 3.47%, 16.75% 2.65%, 19.07% 1.94%, 21.65% 1.34%, 24.56% 0.86%, 27.92% 0.48%, 31.94% 0.21%, 37.21% 0.05%, 50.00% 0.00%, 62.79% 0.05%, 68.06% 0.21%, 72.08% 0.48%, 75.44% 0.86%, 78.35% 1.34%, 80.93% 1.94%, 83.25% 2.65%, 85.36% 3.47%, 87.27% 4.41%, 89.01% 5.46%, 90.60% 6.65%, 92.04% 7.96%, 93.35% 9.40%, 94.54% 10.99%, 95.59% 12.73%, 96.53% 14.64%, 97.35% 16.75%, 98.06% 19.07%, 98.66% 21.65%, 99.14% 24.56%, 99.52% 27.92%, 99.79% 31.94%, 99.95% 37.21%);
+}
+@utility shape-cookie {
+  clip-path: polygon(98.00% 50.00%, 96.44% 53.04%, 92.63% 55.61%, 88.71% 57.70%, 86.71% 59.84%, 87.37% 62.69%, 89.73% 66.46%, 91.74% 70.58%, 91.57% 74.00%, 88.69% 75.85%, 84.11% 76.18%, 79.67% 76.02%, 76.87% 76.87%, 76.02% 79.67%, 76.18% 84.11%, 75.85% 88.69%, 74.00% 91.57%, 70.58% 91.74%, 66.46% 89.73%, 62.69% 87.37%, 59.84% 86.71%, 57.70% 88.71%, 55.61% 92.63%, 53.04% 96.44%, 50.00% 98.00%, 46.96% 96.44%, 44.39% 92.63%, 42.30% 88.71%, 40.16% 86.71%, 37.31% 87.37%, 33.54% 89.73%, 29.42% 91.74%, 26.00% 91.57%, 24.15% 88.69%, 23.82% 84.11%, 23.98% 79.67%, 23.13% 76.87%, 20.33% 76.02%, 15.89% 76.18%, 11.31% 75.85%, 8.43% 74.00%, 8.26% 70.58%, 10.27% 66.46%, 12.63% 62.69%, 13.29% 59.84%, 11.29% 57.70%, 7.37% 55.61%, 3.56% 53.04%, 2.00% 50.00%, 3.56% 46.96%, 7.37% 44.39%, 11.29% 42.30%, 13.29% 40.16%, 12.63% 37.31%, 10.27% 33.54%, 8.26% 29.42%, 8.43% 26.00%, 11.31% 24.15%, 15.89% 23.82%, 20.33% 23.98%, 23.13% 23.13%, 23.98% 20.33%, 23.82% 15.89%, 24.15% 11.31%, 26.00% 8.43%, 29.42% 8.26%, 33.54% 10.27%, 37.31% 12.63%, 40.16% 13.29%, 42.30% 11.29%, 44.39% 7.37%, 46.96% 3.56%, 50.00% 2.00%, 53.04% 3.56%, 55.61% 7.37%, 57.70% 11.29%, 59.84% 13.29%, 62.69% 12.63%, 66.46% 10.27%, 70.58% 8.26%, 74.00% 8.43%, 75.85% 11.31%, 76.18% 15.89%, 76.02% 20.33%, 76.87% 23.13%, 79.67% 23.98%, 84.11% 23.82%, 88.69% 24.15%, 91.57% 26.00%, 91.74% 29.42%, 89.73% 33.54%, 87.37% 37.31%, 86.71% 40.16%, 88.71% 42.30%, 92.63% 44.39%, 96.44% 46.96%);
+}
+@utility shape-flower {
+  clip-path: polygon(98.00% 50.00%, 96.14% 53.02%, 91.64% 55.48%, 87.03% 57.37%, 84.77% 59.32%, 85.75% 62.14%, 88.80% 66.07%, 91.47% 70.45%, 91.57% 74.00%, 88.45% 75.69%, 83.32% 75.57%, 78.39% 74.90%, 75.46% 75.46%, 74.90% 78.39%, 75.57% 83.32%, 75.69% 88.45%, 74.00% 91.57%, 70.45% 91.47%, 66.07% 88.80%, 62.14% 85.75%, 59.32% 84.77%, 57.37% 87.03%, 55.48% 91.64%, 53.02% 96.14%, 50.00% 98.00%, 46.98% 96.14%, 44.52% 91.64%, 42.63% 87.03%, 40.68% 84.77%, 37.86% 85.75%, 33.93% 88.80%, 29.55% 91.47%, 26.00% 91.57%, 24.31% 88.45%, 24.43% 83.32%, 25.10% 78.39%, 24.54% 75.46%, 21.61% 74.90%, 16.68% 75.57%, 11.55% 75.69%, 8.43% 74.00%, 8.53% 70.45%, 11.20% 66.07%, 14.25% 62.14%, 15.23% 59.32%, 12.97% 57.37%, 8.36% 55.48%, 3.86% 53.02%, 2.00% 50.00%, 3.86% 46.98%, 8.36% 44.52%, 12.97% 42.63%, 15.23% 40.68%, 14.25% 37.86%, 11.20% 33.93%, 8.53% 29.55%, 8.43% 26.00%, 11.55% 24.31%, 16.68% 24.43%, 21.61% 25.10%, 24.54% 24.54%, 25.10% 21.61%, 24.43% 16.68%, 24.31% 11.55%, 26.00% 8.43%, 29.55% 8.53%, 33.93% 11.20%, 37.86% 14.25%, 40.68% 15.23%, 42.63% 12.97%, 44.52% 8.36%, 46.98% 3.86%, 50.00% 2.00%, 53.02% 3.86%, 55.48% 8.36%, 57.37% 12.97%, 59.32% 15.23%, 62.14% 14.25%, 66.07% 11.20%, 70.45% 8.53%, 74.00% 8.43%, 75.69% 11.55%, 75.57% 16.68%, 74.90% 21.61%, 75.46% 24.54%, 78.39% 25.10%, 83.32% 24.43%, 88.45% 24.31%, 91.57% 26.00%, 91.47% 29.55%, 88.80% 33.93%, 85.75% 37.86%, 84.77% 40.68%, 87.03% 42.63%, 91.64% 44.52%, 96.14% 46.98%);
+}
+.soft-shape {
+  clip-path: var(--shape-outline);
+}
+.soft-shape:hover {
+  clip-path: var(--shape-hover);
+}
+
+@utility shape-morph {
+  transition: clip-path var(--duration-default) var(--ease-spring-default);
+}
+
+@layer base {
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+
+  body {
+    background-color: var(--md-surface);
+  }
+
+  input::placeholder {
+    color: var(--color-on-surface-variant);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Expressive slider: thick candy track, chunky pill handle. --fill is the filled width, --slider the colour. */
+.md-slider {
+  --slider: var(--color-primary);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.md-slider:focus {
+  outline: none;
+}
+
+.md-slider:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+.md-slider:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.md-slider::-webkit-slider-runnable-track {
+  height: 20px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--slider) var(--fill), var(--color-surface-container-highest) var(--fill));
+}
+
+.md-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 48px;
+  margin-top: -14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--slider);
+  box-shadow: 0 0 0 3px var(--color-surface-container-lowest);
+  transition: width var(--duration-fast) var(--ease-spring-fast);
+}
+
+.md-slider:active::-webkit-slider-thumb {
+  width: 6px;
+}
+
+.md-slider::-moz-range-track {
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-surface-container-highest);
+}
+
+.md-slider::-moz-range-progress {
+  height: 20px;
+  border-radius: 999px;
+  background: var(--slider);
+}
+
+.md-slider::-moz-range-thumb {
+  width: 10px;
+  height: 48px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--slider);
+  box-shadow: 0 0 0 3px var(--color-surface-container-lowest);
+  transition: width var(--duration-fast) var(--ease-spring-fast);
+}
+
+.md-slider:active::-moz-range-thumb {
+  width: 6px;
+}
+
+@keyframes md-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.anim-pop {
+  animation: md-pop var(--duration-default) var(--ease-spring-fast);
+  transform-origin: top right;
+}
+
+@keyframes md-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.anim-dialog[open] {
+  animation: md-pop var(--duration-default) var(--ease-spring-default);
+}
+
+/* Bottom sheets (below 600px) slide up instead of popping in. */
+@media (max-width: 599px) {
+  .anim-dialog[open] {
+    animation: md-sheet-up var(--duration-default) var(--ease-spring-default);
+  }
+}
+
+/* Keep the page from scrolling behind an open modal dialog. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* Pulsing ring for an attention-grabbing FAB (e.g. "add toy" waiting on a user gesture). */
+@keyframes md-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 18px transparent;
+  }
+}
+
+.anim-pulse {
+  animation: md-pulse 1.8s var(--ease-standard) infinite;
+}
+
+/* Loading indicator: see components/Wavy.tsx (SVG/SMIL shape morph; reduced motion via motion-reduce:). */
+
+/* Gentle bob for hero shapes. */
+@keyframes md-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(4deg);
+  }
+}
+
+.anim-bob {
+  animation: md-bob 5s var(--ease-standard) infinite;
+}
+
+/* Shared Expressive motion: short effects, spring-based spatial movement. */
+.md-app-bar {
+  background-color: var(--md-surface);
+  transition: background-color 200ms var(--ease-effects), box-shadow 200ms var(--ease-effects);
+}
+.md-app-bar[data-scrolled="true"] {
+  background-color: var(--md-surface-container);
+  box-shadow: var(--shadow-elevation-1);
+}
+
+@keyframes md-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes md-card-enter {
+  from { opacity: 0; translate: 0 12px; }
+  to { opacity: 1; translate: 0 0; }
+}
+main {
+  animation: md-fade-in 200ms var(--ease-effects);
+}
+details[open] > .md-disclosure-content {
+  animation: md-fade-in 200ms var(--ease-effects);
+}
+.md-card {
+  animation: md-card-enter 380ms var(--ease-spring-default) backwards;
+  transition: background-color 200ms var(--ease-effects), box-shadow 200ms var(--ease-effects);
+}
+.md-card:nth-child(2) { animation-delay: 30ms; }
+.md-card:nth-child(3) { animation-delay: 60ms; }
+.md-card:nth-child(n+4) { animation-delay: 90ms; }
+/* Fixed camera overlays must not acquire a transformed containing block. */
+.md-card:has([role="dialog"]) { animation: none; }
+/* Cards that morph between pages (view-transition container transform) skip the mount entrance. */
+.md-card.md-morph { animation: none; }
+
+:where(button, [role="button"], summary) {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 160ms var(--ease-effects),
+    color 160ms var(--ease-effects),
+    box-shadow 160ms var(--ease-effects),
+    filter 160ms var(--ease-effects);
+}
+:where(button, [role="button"]):active:not(:disabled):not([aria-disabled="true"]) {
+  filter: brightness(0.96);
+}
+:where(input:not([type="range"]), textarea) {
+  transition: border-color 160ms var(--ease-effects), box-shadow 160ms var(--ease-effects);
+}
+[role="dialog"]:not(dialog):not(.anim-pop) {
+  animation: md-fade-in 220ms var(--ease-effects);
+}
+dialog[open]::backdrop {
+  animation: md-fade-in 200ms var(--ease-effects);
+}
+@media (hover: hover) {
+  button.md-card:hover {
+    box-shadow: var(--shadow-elevation-2);
+  }
+}
+
+/* MD3 ripple (see ripple.ts): a radial wave painted as a background image. Only paint changes, never layout. */
+@property --md-ripple-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --md-ripple-o {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.md-rippling {
+  background-image: radial-gradient(
+    circle at var(--md-rx, 50%) var(--md-ry, 50%),
+    color-mix(in srgb, currentColor var(--md-ripple-o), transparent) 0,
+    color-mix(in srgb, currentColor var(--md-ripple-o), transparent) calc(var(--md-ripple-r) * 0.82),
+    transparent var(--md-ripple-r)
+  );
+  background-repeat: no-repeat;
+}
+
+/* Container transform between pages (View Transitions; browsers without them just switch instantly).
+   Spatial morphs use the default spring, the cross-fades the effects curve. */
+::view-transition-group(*) {
+  animation-duration: 420ms;
+  animation-timing-function: var(--ease-spring-default);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-timing-function: var(--ease-effects);
+}
+/* Page change = MD3 fade-through: the old page leaves fast, then the new one fades and scales in.
+   They never overlap, so text and cards are never shown doubled. */
+@keyframes md-vt-out {
+  to { opacity: 0; }
+}
+@keyframes md-vt-in {
+  from { opacity: 0; scale: 0.97; }
+}
+::view-transition-old(root) {
+  animation: md-vt-out 90ms var(--ease-standard) both;
+}
+::view-transition-new(root) {
+  animation: md-vt-in 220ms var(--ease-effects) 90ms both;
+}
+/* Named elements present on only one side (e.g. other slaves' covers when leaving the gallery) follow the page's
+   fade-through instead of lingering in the default cross-fade. */
+::view-transition-old(*):only-child {
+  animation: md-vt-out 90ms var(--ease-standard) both;
+}
+::view-transition-new(*):only-child {
+  animation: md-vt-in 220ms var(--ease-effects) 90ms both;
+}
+/* The app bar stays put across pages: no fade, its contents just switch. */
+::view-transition-group(app-bar) { animation: none; }
+::view-transition-old(app-bar) { display: none; }
+::view-transition-new(app-bar) { animation: none; }
+/* Where page transitions exist they already fade pages in; skip the page's own fade so it doesn't run twice. */
+@supports (view-transition-name: none) {
+  main { animation: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+

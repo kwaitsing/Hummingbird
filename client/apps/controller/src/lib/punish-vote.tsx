@@ -1,0 +1,105 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useToast } from "@hummingbird/ui";
+import { useControlChannel } from "./session";
+import { useHub } from "./hub";
+import { t } from "../i18n";
+import {
+  emptyPunishVote,
+  parsePunishVoteFrame,
+  pickPunishCandidate,
+  reducePunishVote,
+  type PunishVerdict,
+  type PunishVoteModel,
+} from "./punish-vote-state";
+
+// Punishment votes on the session's controller socket (server docs/HUB.md "Punishment vote"). Must sit inside
+// HubProvider, which provides the slave names for the result toast.
+
+export interface PunishVoteApi extends PunishVoteModel {
+  /** Starts a vote. `candidates` null means every slave in the gallery. */
+  start: (seconds: number, candidates: string[] | null) => void;
+  /** Picks one slave in the running vote; re-picking replaces the pick. */
+  pick: (bridge: string) => void;
+  /** True while this master has hidden the running vote's ballot. */
+  hidden: boolean;
+  /** Hides the running vote's ballot (until the next vote or `show`). */
+  hide: () => void;
+  /** Shows the running vote's ballot again. */
+  show: () => void;
+}
+
+const Context = createContext<PunishVoteApi | null>(null);
+
+export const usePunishVote = (): PunishVoteApi | null => useContext(Context);
+
+export const verdictText = (verdict: PunishVerdict, nameOf: (bridge: string) => string): string => {
+  if (verdict.bridge === null) return t("punishVote.nobody");
+  const params = { name: nameOf(verdict.bridge), seconds: verdict.seconds };
+  return verdict.tie ? t("punishVote.resultTie", params) : t("punishVote.result", params);
+};
+
+export const PunishVoteProvider = ({ children }: { children: ReactNode }) => {
+  const channel = useControlChannel();
+  const hub = useHub();
+  const toast = useToast();
+  const [model, setModel] = useState<PunishVoteModel>(emptyPunishVote);
+  const current = useRef(model);
+  // Id of the vote whose ballot this master hid; a new vote shows its ballot again.
+  const [hiddenId, setHiddenId] = useState<string | null>(null);
+  // Names as last seen, so a verdict for a slave that just left still names it.
+  const names = useRef(new Map<string, string>());
+  for (const bridge of hub?.bridges ?? []) names.current.set(bridge.id, bridge.name);
+  const subscribe = channel?.subscribe;
+  const send = channel?.send;
+
+  const update = useCallback((next: PunishVoteModel) => {
+    current.current = next;
+    setModel(next);
+  }, []);
+
+  useEffect(() => {
+    if (!subscribe) return;
+    update(emptyPunishVote());
+    return subscribe((frame) => {
+      const event = parsePunishVoteFrame(frame);
+      if (!event) return;
+      update(reducePunishVote(current.current, event));
+      if (event.type === "verdict") {
+        toast(verdictText(event.verdict, (bridge) => names.current.get(bridge) ?? t("hub.slave")));
+      }
+    });
+  }, [subscribe, toast, update]);
+
+  const sendOrWarn = useCallback(
+    (frame: Record<string, unknown>) => {
+      const sent = send?.(frame) ?? false;
+      if (!sent) toast(t("hub.offline"));
+      return sent;
+    },
+    [send, toast],
+  );
+  const start = useCallback(
+    (seconds: number, candidates: string[] | null) => {
+      sendOrWarn({ type: "punish.vote.start", seconds, ...(candidates === null ? {} : { candidates }) });
+    },
+    [sendOrWarn],
+  );
+  const pick = useCallback(
+    (bridge: string) => {
+      const vote = current.current.vote;
+      if (!vote || !sendOrWarn({ type: "punish.vote", vote: vote.id, bridge })) return;
+      update(pickPunishCandidate(current.current, bridge));
+    },
+    [sendOrWarn, update],
+  );
+
+  const hide = useCallback(() => setHiddenId(current.current.vote?.id ?? null), []);
+  const show = useCallback(() => setHiddenId(null), []);
+  const hidden = model.vote !== null && hiddenId === model.vote.id;
+
+  const value = useMemo<PunishVoteApi>(
+    () => ({ ...model, start, pick, hidden, hide, show }),
+    [model, start, pick, hidden, hide, show],
+  );
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+};

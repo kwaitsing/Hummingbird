@@ -1,0 +1,3 @@
+[submodule "server/vendor/buttplug"]
+	path = server/vendor/buttplug
+	url = https://github.com/buttplugio/buttplug

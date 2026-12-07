@@ -1,0 +1,1 @@
+First Android release (sharon-b01): native app for the Slave bridge, with Bluetooth LE through the system Bluetooth stack and a foreground service that keeps the connection alive with the screen off.

@@ -1,0 +1,22 @@
+{
+  "name": "@hummingbird/controller",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "codename": "sharon",
+  "build": 1,
+  "scripts": {
+    "build": "bun run build.ts",
+    "dev": "bun run dev.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@hummingbird/core": "workspace:*",
+    "@hummingbird/pwa": "workspace:*",
+    "@hummingbird/ui": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7"
+  }
+}

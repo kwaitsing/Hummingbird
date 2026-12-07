@@ -1,0 +1,76 @@
+services:
+  hummingbird:
+    build: ./server
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Fixed inside the compose network; the published port is web's (PORT in .env).
+      HOST: 0.0.0.0
+      PORT: 3000
+      # Read from the shell or .env (interpolation). Empty ADMIN_TOKEN → the server generates one.
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      # Optional companion app URLs (shown as QR/open links in the dashboard). Empty → not configured.
+      CONTROLLER_APP_URL: ${CONTROLLER_APP_URL:-}
+      ENDDEV_APP_URL: ${ENDDEV_APP_URL:-}
+    expose:
+      - "3000"
+    # Runs as this uid:gid (default 1000:1000, the image's bun user). ./data must be writable by it.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      # SQLite database in a local directory next to this file (no Docker volume).
+      - ./data:/data
+
+  # Dashboard + API edge (web/): serves the dashboard and proxies /api, /healthz, /control, /device, /bridge to hummingbird.
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      hummingbird:
+        condition: service_healthy
+    ports:
+      # BIND_ADDRESS defaults to loopback (outer TLS proxy in front). Set 0.0.0.0 for plain-http LAN testing.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
+
+  # Controller and enddev PWAs (client/), one site per Host header. Same hardening as client/deploy/docker-compose.yml.
+  client:
+    build:
+      context: ./client
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      # Public hostnames without scheme or port. The localhost defaults let `up` work for local testing;
+      # set real hostnames in .env for a deployment.
+      CONTROLLER_HOST: ${CONTROLLER_HOST:-controller.localhost}
+      ENDDEV_HOST: ${ENDDEV_HOST:-enddev.localhost}
+    ports:
+      # Host-based sites: the outer reverse proxy (TLS) forwards CONTROLLER_HOST and ENDDEV_HOST here.
+      - "${BIND_ADDRESS:-127.0.0.1}:${CLIENT_PORT:-8090}:8080"
+      # Port-based sites for LAN testing without DNS: http://<ip>:CONTROLLER_PORT and http://<ip>:ENDDEV_PORT.
+      - "${BIND_ADDRESS:-127.0.0.1}:${CONTROLLER_PORT:-8091}:8081"
+      - "${BIND_ADDRESS:-127.0.0.1}:${ENDDEV_PORT:-8092}:8082"
+    # The image is static files plus Caddy. Caddy's state lives in tmpfs, so nothing else needs to be writable.
+    # Docker mounts tmpfs root-owned by default, so the non-root Caddy user needs a world-writable
+    # sticky dir to create its state. Compose takes mode as decimal: 1023 is octal 1777.
+    read_only: true
+    volumes:
+      - type: tmpfs
+        target: /data
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /config
+        tmpfs:
+          mode: 1023
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Each site must answer its own Host header; the apps' index.html is served for "/".
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header \"Host: $$CONTROLLER_HOST\" http://127.0.0.1:8080/ && wget -q -O /dev/null --header \"Host: $$ENDDEV_HOST\" http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

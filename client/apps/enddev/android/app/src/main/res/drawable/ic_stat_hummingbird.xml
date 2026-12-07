@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: monochrome white bird (the system tints it). Same paths as public/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256" android:pivotY="256"
+        android:scaleX="1.2" android:scaleY="1.2"
+        android:translateX="-7" android:translateY="13">
+        <group android:rotation="-25" android:pivotX="270" android:pivotY="290">
+            <path android:fillColor="@android:color/white" android:pathData="M166,290 a104,56 0 1,0 208,0 a104,56 0 1,0 -208,0 Z" />
+        </group>
+        <path android:fillColor="@android:color/white" android:pathData="M288,208 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0 Z" />
+        <path android:fillColor="@android:color/white" android:pathData="M300,196 L112,142 L298,226 Z" />
+        <path android:fillColor="@android:color/white" android:fillAlpha="1" android:pathData="M246,246 C258,116 352,62 412,70 C372,122 334,190 292,252 Z" />
+        <path android:fillColor="@android:color/white" android:pathData="M222,304 L140,380 L186,384 L170,428 L246,336 Z" />
+    </group>
+</vector>

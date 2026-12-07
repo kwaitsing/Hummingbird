@@ -1,0 +1,21 @@
+// User-visible strings of @hummingbird/core (QR scanner, pairing validation). English is the source.
+export const en = {
+  cameraNeedsHttps: "Camera needs HTTPS (or the Chrome insecure-origin flag)",
+  cameraDenied: "Camera permission denied",
+  cameraNotFound: "No camera found",
+  cameraBusy: "Camera is in use by another app",
+  cameraFailed: "Camera unavailable",
+  flipCamera: "Flip camera",
+  cameraStarting: "Starting camera",
+  notUrl: "Not a URL",
+  noPairingAddress: "The link has no pairing address",
+  useWs: "Use an http(s):// or ws(s):// pairing link",
+  noCredentials: "Credentials are not allowed in the address",
+  unexpectedQuery: "Unexpected query or fragment",
+  badPath: "Expected /control/<key> or /device/<key>",
+  badKey: "The key must be 32 hex characters",
+  masterNotSlave: "This is a Master address, not a Slave one",
+  slaveNotMaster: "This is a Slave address, not a Master one",
+  update: "Update",
+  updateHint: "New version ready — tap to reload",
+};

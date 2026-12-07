@@ -1,0 +1,35 @@
+# Release artifacts (scripts/release.sh)
+release/
+
+# Local compose configuration with secrets
+.env
+/data/
+
+# Env variants anywhere (templates stay tracked)
+.env.*
+!.env.example
+
+# Databases anywhere (channel keys are secrets)
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+
+# Logs can contain generated admin tokens and pairing URLs
+*.log
+
+# Test and browser-automation output (may hold screenshots, traces, tokens)
+test-results/
+playwright-report/
+.playwright-mcp/
+*.har
+*.trace

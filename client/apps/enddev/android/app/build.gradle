@@ -1,0 +1,63 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+// Version from the enddev package.json (the project's single source of truth, kept in sync by
+// scripts/version.sh): versionCode = "build", versionName = "<codename>-b<build, 2 digits>" (sharon-b01).
+def enddevPackage = new JsonSlurper().parse(file('../../package.json'))
+def appVersionCode = enddevPackage.build as int
+def appVersionName = String.format('%s-b%02d', enddevPackage.codename, appVersionCode)
+if (appVersionCode < 1 || !(enddevPackage.codename ==~ /[a-z][a-z0-9-]*/)) {
+    throw new GradleException("invalid codename/build in client/apps/enddev/package.json")
+}
+
+android {
+    namespace = "dev.hummingbird.slave"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "dev.hummingbird.slave"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode appVersionCode
+        versionName appVersionName
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+             // !*.map: the web build's source maps stay out of the APK.
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.map'
+        }
+    }
+    buildTypes {
+        release {
+            // No signingConfig on purpose: release builds are unsigned. scripts/android.sh signs them with
+            // apksigner afterwards; F-Droid builds unsigned and signs with its own key.
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            vcsInfo.include = false
+        }
+    }
+    // F-Droid / reproducible builds: no Google-encrypted dependency metadata block in the APK.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.core:core:$androidxCoreVersion"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'

@@ -1,0 +1,33 @@
+# Dependencies are installed inside the image
+node_modules
+
+# Local state and databases
+data
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+
+# Env files (configuration is injected by docker-compose)
+.env
+.env.*
+
+# VCS and editor/OS junk
+.git
+.gitignore
+.DS_Store
+
+# Build/dev artifacts and logs
+coverage
+*.log
+*.trace
+*.zip
+*.tar.gz
+*.tgz
+*.bun
+
+# Not needed at runtime
+tools
+Dockerfile
+.dockerignore

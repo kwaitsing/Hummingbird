@@ -1,0 +1,30 @@
+{
+  "name": "@hummingbird/enddev",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "codename": "sharon",
+  "build": 1,
+  "scripts": {
+    "build": "bun run build.ts",
+    "dev": "bun run dev.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "8.4.0",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3",
+    "@hummingbird/core": "workspace:*",
+    "@hummingbird/pwa": "workspace:*",
+    "@hummingbird/ui": "workspace:*",
+    "buttplug": "^4.0.2",
+    "buttplug-wasm": "^3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

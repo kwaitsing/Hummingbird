@@ -1,0 +1,347 @@
+import { env } from "@misc/env";
+import { isInteger, isRecord } from "@misc/guards";
+import type { Channel } from "@model/channel.m";
+import { channels } from "@model/channel.m";
+import { configVersion, resolveDevice, type Feature } from "@model/config.m";
+import { outputTypes } from "@schema/api.s";
+import {
+  DIRECT_LINK_KEY,
+  deviceFor,
+  deviceKeyFor,
+  devicesOf,
+  displayName,
+  dropEmptyRoom,
+  finishInput,
+  getRoom,
+  isBridgeLink,
+  linkForSocket,
+  removeDevice,
+  room,
+  send,
+  stopAll,
+  type Device,
+  type Link,
+  type Room,
+  type Socket,
+} from "@model/hub.m";
+import { attachLink, releaseLink } from "@model/link.m";
+import { publishDevices, publishInput, scanningFinished } from "@model/control.m";
+import { bridgeJoined, renameBridge } from "@model/hub-bridge.m";
+import { parseBridgeName } from "@model/hub-name.m";
+import { rejectPhoto } from "@model/hub-photo.m";
+import { greetSlave, lockBridgeMessage, rememberSlave } from "@model/hub-lock.m";
+import { acknowledgeTask } from "@model/hub-task.m";
+import { publishBridge } from "@model/hub-view.m";
+import { bridgeHttpId } from "@model/bridge-access.m";
+
+const MAX_DEVICES = 32;
+const MAX_FEATURES = 64;
+const MAX_STRING_LENGTH = 128;
+
+const validOutputTypes = new Set<string>(outputTypes);
+
+const isIntegerRange = (value: unknown): value is [number, number] => {
+  if (!Array.isArray(value) || value.length !== 2) return false;
+  const [min, max] = value;
+  return isInteger(min) && isInteger(max) && min <= max;
+};
+
+const isValidOutput = (type: string, limits: unknown) =>
+  validOutputTypes.has(type) &&
+  isRecord(limits) &&
+  isIntegerRange(limits.value) &&
+  (limits.duration === undefined || isIntegerRange(limits.duration));
+
+const isValidInput = (key: string, sensor: unknown) =>
+  key.length <= MAX_STRING_LENGTH &&
+  isRecord(sensor) &&
+  Array.isArray(sensor.command) &&
+  sensor.command.length <= 3 &&
+  sensor.command.every(command => ["Read", "Subscribe", "Unsubscribe"].includes(String(command))) &&
+  Array.isArray(sensor.value) &&
+  sensor.value.length <= 64 &&
+  sensor.value.every(isIntegerRange);
+
+const isValidFeature = (feature: unknown, seenIndexes: Set<number>): boolean => {
+  if (!isRecord(feature)) return false;
+  const { index, description, output, input } = feature;
+  if (!isInteger(index) || index < 0 || seenIndexes.has(index)) return false;
+  if (description !== undefined && (typeof description !== "string" || description.length > MAX_STRING_LENGTH)) {
+    return false;
+  }
+  seenIndexes.add(index);
+  if (
+    output !== undefined &&
+    (!isRecord(output) || !Object.entries(output).every(([type, limits]) => isValidOutput(type, limits)))
+  ) {
+    return false;
+  }
+  if (
+    input !== undefined &&
+    (!isRecord(input) ||
+      Object.keys(input).length > 64 ||
+      !Object.entries(input).every(([key, sensor]) => isValidInput(key, sensor)))
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const validFeatures = (features: unknown): features is Feature[] => {
+  if (!Array.isArray(features) || features.length > MAX_FEATURES) return false;
+  const seenIndexes = new Set<number>();
+  return features.every(feature => isValidFeature(feature, seenIndexes));
+};
+
+// Device indexes are handed out in order and then remembered per device key.
+const indexForDevice = (roomState: Room, deviceKey: string) => {
+  const existing = roomState.indexes.get(deviceKey);
+  if (existing !== undefined) return existing;
+  const created = roomState.indexes.size;
+  roomState.indexes.set(deviceKey, created);
+  return created;
+};
+
+const sendDeviceError = (socket: Socket, ref: unknown, code: string, text: string) => {
+  send(socket, { type: "error", code, message: text, ref });
+};
+
+const handleHandshake = (roomState: Room, link: Link, message: Record<string, unknown>) => {
+  const agent = message.agent;
+  if (message.type !== "hello" || message.v !== 1 || typeof agent !== "string" || agent.length > MAX_STRING_LENGTH) {
+    link.socket.close(4003, "invalid handshake");
+    return;
+  }
+  clearTimeout(link.timer);
+  // A hub bridge may name its slave identity, which carries its chastity lock across reconnects.
+  rememberSlave(roomState, link, message.slave);
+  link.ready = true;
+  link.agent = agent;
+  send(link.socket, {
+    type: "welcome",
+    v: 1,
+    config: configVersion,
+    ...(isBridgeLink(link) ? { bridge: link.bridgeId, bridgeHttp: bridgeHttpId(link), name: channels.get(roomState.channelId)?.name ?? "" } : {}),
+  });
+  if (isBridgeLink(link)) {
+    greetSlave(roomState, link);
+    bridgeJoined(roomState, link);
+  }
+};
+
+const handleDeviceAdd = (roomState: Room, link: Link, message: Record<string, unknown>) => {
+  if (isBridgeLink(link) && (!link.profileSet || !link.cover)) {
+    sendDeviceError(link.socket, message.type, "profile_required", "Name and cover required");
+    return;
+  }
+  const { id, protocol, identifier, name, features } = message;
+  const socket = link.socket;
+  if (
+    typeof id !== "string" ||
+    !id ||
+    id.length > MAX_STRING_LENGTH ||
+    typeof protocol !== "string" ||
+    !protocol ||
+    protocol.length > MAX_STRING_LENGTH ||
+    (identifier !== undefined && (typeof identifier !== "string" || identifier.length > MAX_STRING_LENGTH)) ||
+    (name !== undefined && (typeof name !== "string" || name.length > MAX_STRING_LENGTH)) ||
+    (features !== undefined && !validFeatures(features))
+  ) {
+    sendDeviceError(socket, message.type, "bad_message", "Invalid device");
+    return;
+  }
+
+  const resolved = resolveDevice(protocol, identifier, features, name);
+  if (!resolved) {
+    sendDeviceError(socket, message.type, "unknown_protocol", "Unknown protocol");
+    return;
+  }
+  if (resolved.features.length > MAX_FEATURES) {
+    sendDeviceError(socket, message.type, "bad_message", "Too many features");
+    return;
+  }
+
+  const key = deviceKeyFor(link, id);
+  const previous = roomState.devices.get(key);
+  if (!previous && devicesOf(roomState, link).length >= MAX_DEVICES) {
+    sendDeviceError(socket, message.type, "bad_message", "Too many devices");
+    return;
+  }
+  if (previous) removeDevice(roomState, previous);
+
+  const index = indexForDevice(roomState, key);
+  const device: Device = {
+    key,
+    id,
+    link,
+    index,
+    localName: resolved.name,
+    name: displayName(link, resolved.name),
+    protocol,
+    identifier: identifier ?? null,
+    features: resolved.features,
+  };
+  roomState.devices.set(key, device);
+  send(socket, { type: "device.added", id, index, name: resolved.name, features: device.features });
+  publishDevices(roomState);
+  publishBridge(roomState, link);
+};
+
+const handleDeviceRemove = (roomState: Room, link: Link, socket: Socket, message: Record<string, unknown>) => {
+  const id = message.id;
+  if (typeof id !== "string" || id.length > MAX_STRING_LENGTH) {
+    sendDeviceError(socket, message.type, "bad_message", "Invalid device id");
+    return;
+  }
+  const device = deviceFor(roomState, link, id);
+  if (!device) return;
+  removeDevice(roomState, device);
+  publishDevices(roomState);
+  publishBridge(roomState, link);
+};
+
+// Bridge profile changes are hub-only. A direct link gets a typed error instead.
+const handleProfile = (roomState: Room, link: Link, socket: Socket, message: Record<string, unknown>) => {
+  if (!isBridgeLink(link)) {
+    sendDeviceError(socket, message.type, "unsupported", "Profiles need a hub channel");
+    return;
+  }
+  const name = parseBridgeName(message.name);
+  if (name === null) {
+    sendDeviceError(socket, message.type, "bad_message", "Name must be 1–32 characters");
+    return;
+  }
+  renameBridge(roomState, link, name);
+};
+
+// task.ack: the bridge acknowledges a task it was given. A task is finished only by uploading its proof photo
+// (PUT /bridge/<joinKey>/<bridgeId>/task/<taskId>), so a bare task.done gets an error.
+const handleTaskStatus = (roomState: Room, link: Link, socket: Socket, message: Record<string, unknown>) => {
+  if (!isBridgeLink(link)) {
+    sendDeviceError(socket, message.type, "unsupported", "Tasks need a hub channel");
+    return;
+  }
+  if (typeof message.task !== "string") {
+    sendDeviceError(socket, message.type, "bad_message", "task must be a string");
+    return;
+  }
+  if (message.type === "task.done") {
+    sendDeviceError(socket, message.type, "bad_message", "A task is finished by uploading a proof photo");
+    return;
+  }
+  if (!acknowledgeTask(roomState, link, message.task)) {
+    sendDeviceError(socket, message.type, "bad_message", "No task with that id");
+  }
+};
+
+const handlePhotoReject = (roomState: Room, link: Link, socket: Socket, message: Record<string, unknown>) => {
+  if (!isBridgeLink(link)) {
+    sendDeviceError(socket, message.type, "unsupported", "Photo requests need a hub channel");
+    return;
+  }
+  if (typeof message.request !== "string") {
+    sendDeviceError(socket, message.type, "bad_message", "request must be a string");
+    return;
+  }
+  // A rejection after the deadline is ignored: the timeout has already counted as a rejection.
+  const state = rejectPhoto(roomState, link, message.request);
+  if (state === "unknown") sendDeviceError(socket, message.type, "bad_message", "No pending photo request with that id");
+};
+
+export const openDevice = (channel: Channel, socket: Socket) => {
+  const roomState = room(channel.id);
+  if (channel.kind === "hub") {
+    attachLink(roomState, socket, true);
+    return;
+  }
+
+  // Replace the single direct link. Remove the previous one before attaching the new one, and close its socket last.
+  // Bun can run the close handler synchronously, and it must find the new link attached.
+  const previous = roomState.links.get(DIRECT_LINK_KEY);
+  if (previous) {
+    stopAll(roomState);
+    releaseLink(roomState, previous);
+  }
+  attachLink(roomState, socket, false);
+  previous?.socket.close(4000, "replaced");
+};
+
+export const closeDevice = (channelId: string, socket: Socket) => {
+  const roomState = getRoom(channelId);
+  if (!roomState) return;
+  const link = linkForSocket(roomState, socket);
+  if (!link) return;
+  releaseLink(roomState, link);
+  dropEmptyRoom(channelId, roomState);
+};
+
+export const deviceMessage = (channelId: string, socket: Socket, raw: unknown) => {
+  const roomState = getRoom(channelId);
+  const link = roomState && linkForSocket(roomState, socket);
+  if (!roomState || !link) return;
+
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      socket.close(4003, "invalid JSON");
+      return;
+    }
+  }
+  if (!isRecord(parsed) || typeof parsed.type !== "string") {
+    socket.close(4003, "invalid message");
+    return;
+  }
+  const message = parsed;
+
+  if (!link.ready) {
+    handleHandshake(roomState, link, message);
+    return;
+  }
+
+  if (message.type === "ping") {
+    send(socket, { type: "pong" });
+    return;
+  }
+  if (message.type === "pong" || message.type === "error") return;
+  if (message.type === "controller.request") {
+    // Device-key holders may invite Masters on both direct and hub channels.
+    // Master views expose only public bridge IDs, never Slave HTTP capabilities.
+    const channel = channels.get(channelId);
+    if (channel) send(socket, { type: "controller", key: channel.controllerKey, app: env.CONTROLLER_APP_URL });
+    return;
+  }
+  if (message.type === "scan.finished") {
+    scanningFinished(roomState);
+    return;
+  }
+  if (message.type === "device.add") {
+    handleDeviceAdd(roomState, link, message);
+    return;
+  }
+  if (message.type === "device.remove") {
+    handleDeviceRemove(roomState, link, socket, message);
+    return;
+  }
+  if (message.type === "input.reading" || message.type === "input.error") {
+    if (message.req !== undefined) finishInput(roomState, link, message);
+    else if (message.type === "input.reading") publishInput(roomState, link, message);
+    return;
+  }
+  if (message.type === "profile") {
+    handleProfile(roomState, link, socket, message);
+    return;
+  }
+  if (message.type === "photo.reject") {
+    handlePhotoReject(roomState, link, socket, message);
+    return;
+  }
+  // lock.add, lock.remove, lock.open, lock.settings (chastity lock, hub only).
+  if (lockBridgeMessage(roomState, link, message)) return;
+  if (message.type === "task.ack" || message.type === "task.done") {
+    handleTaskStatus(roomState, link, socket, message);
+    return;
+  }
+  sendDeviceError(socket, message.type, "bad_message", "Unknown message type");
+};

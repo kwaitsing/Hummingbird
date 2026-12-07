@@ -1,0 +1,20 @@
+{
+  "name": "server",
+  "license": "BSD-3-Clause",
+  "version": "1.0.50",
+  "codename": "sharon",
+  "build": 1,
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "sim": "bun run tools/sim-device.ts"
+  },
+  "dependencies": {
+    "urn-development-pack": "101.0.0"
+  },
+  "devDependencies": {
+    "bun-types": "1.4.5"
+  }
+}

@@ -1,0 +1,81 @@
+// Mirrors docs/API.md.
+
+export type OutputType =
+  | "vibrate"
+  | "rotate"
+  | "oscillate"
+  | "constrict"
+  | "spray"
+  | "temperature"
+  | "led"
+  | "position"
+  | "hw_position_with_duration";
+
+export interface Feature {
+  index: number;
+  description: string;
+  output?: Partial<Record<OutputType, { value: [number, number] }>>;
+  input?: Record<string, { command: string[]; value: [number, number][] }>;
+}
+
+export type ChannelKind = "direct" | "hub";
+
+export interface Channel {
+  id: string;
+  name: string;
+  kind: ChannelKind;
+  controllerKey: string;
+  // For a hub this is the join key shared by every bridge.
+  deviceKey: string;
+  createdAt: number;
+}
+
+export interface ControllerInfo {
+  id: string;
+  agent: string;
+  connectedAt: number;
+}
+
+export interface DeviceState {
+  index: number;
+  id: string;
+  name: string;
+  protocol: string;
+  identifier: string | null;
+  features: Feature[];
+}
+
+export interface BridgeState {
+  id: string;
+  name: string;
+  agent: string;
+  connectedAt: number;
+  cover: boolean;
+  coverVersion: number;
+  // Punishment end, ms epoch. null when not punishing.
+  punishing: number | null;
+  devices: DeviceState[];
+}
+
+export interface ChannelState extends Channel {
+  link: null | { agent: string; connectedAt: number };
+  controllers: ControllerInfo[];
+  devices: DeviceState[];
+  // Hubs only. Direct channels always have an empty list.
+  bridges: BridgeState[];
+}
+
+export interface State {
+  config: string;
+  version: string;
+  channels: ChannelState[];
+  // Companion app URLs (CONTROLLER_APP_URL / ENDDEV_APP_URL). null when unset on the server.
+  apps: { controller: string | null; enddev: string | null };
+}
+
+export interface OutputBody {
+  feature: number;
+  output: OutputType;
+  value: number;
+  duration?: number;
+}

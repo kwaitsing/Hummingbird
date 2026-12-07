@@ -1,0 +1,17 @@
+<p>Hummingbird Slave is the end-device app of the Hummingbird project. It turns an Android phone into a Bluetooth LE bridge between sex toys (adult toys) and a self-hosted Hummingbird server, so that a remote controller app can drive them over the internet or the local network.</p>
+
+<p><b>This app is for adults.</b> It has no explicit content, but its only purpose is remote control of intimate devices.</p>
+
+<p>How it works:</p>
+<ul>
+<li>Pair the app with a channel on your Hummingbird server by scanning the QR code from the dashboard (or pasting the link).</li>
+<li>The app finds supported toys over Bluetooth LE using the open-source Buttplug device engine (buttplug-wasm), running locally on the phone.</li>
+<li>Commands from the controller arrive through the server and are forwarded to the toys; toy status goes back the same way.</li>
+<li>A foreground service with an ongoing notification keeps the connection alive while the screen is off. You can stop it from the notification.</li>
+</ul>
+
+<p>You need your own Hummingbird server (or access to one). The app talks only to the server you pair it with; it has no accounts, ads, analytics or tracking. Plain http/ws servers on the local network are supported.</p>
+
+<p>Permissions: Bluetooth (find and connect toys; no location use on Android 12+, location only for Bluetooth scanning on Android 11 and older), camera (QR scanning, optional), notifications and foreground service (connection status while running), battery optimisation exemption (optional, keeps the bridge alive on aggressive devices).</p>
+
+<p>Source code: AGPL-3.0-only.</p>

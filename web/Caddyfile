@@ -1,0 +1,52 @@
+# Edge for Hummingbird: serves the dashboard and proxies the API.
+# Runs as a non-root user on :8080 inside the container; the outer reverse proxy terminates TLS.
+
+{
+	auto_https off
+	admin off
+	servers {
+		# Trust X-Forwarded-For / X-Forwarded-Proto from the outer proxy (private networks only).
+		trusted_proxies static private_ranges
+	}
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	}
+
+	# Backend API, controller and device WebSockets (upgrades are proxied automatically).
+	# /buttplug/* only serves old pairing links, which the backend redirects to the Master app.
+	@api path /api/* /healthz /control/* /buttplug/* /device/* /bridge/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:hummingbird:3000}
+	}
+
+	# Hashed build assets: cache forever. Missing files are 404 (no SPA fallback).
+	handle /assets/* {
+		root * /srv
+		@present file
+		header @present Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Updater marker: never cached. Own handler so a missing file is 404, not the SPA index.html.
+	handle /version.json {
+		root * /srv
+		header Cache-Control "no-store"
+		file_server
+	}
+
+	# Dashboard: static files, with index.html for client-side routes.
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

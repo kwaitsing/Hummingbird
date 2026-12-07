@@ -1,0 +1,116 @@
+import type { Message } from "../lib/i18n";
+
+// English source catalog for the admin dashboard. Every other locale must translate every key.
+export const en = {
+  // App bar
+  "app.back": "Back",
+  "app.logOut": "Log out",
+  "app.language": "Language",
+  "app.versionServer": "server: {version}",
+  "app.versionClient": "client: {version}",
+
+  // Shared buttons
+  "common.cancel": "Cancel",
+  "common.close": "Close",
+  "common.save": "Save",
+  "common.create": "Create",
+  "common.delete": "Delete",
+
+  // Login
+  "login.token": "Admin token",
+  "login.signIn": "Sign in",
+  "login.invalidToken": "Invalid token",
+  "login.sessionExpired": "Session expired",
+
+  // Errors shown to the user (client-side and known server texts)
+  "error.requestFailed": "Request failed",
+  "error.network": "Network error",
+  "error.status": "Error {status}",
+  "error.unauthorized": "Unauthorized",
+  "error.notFound": "Not found",
+  "error.invalidRequest": "Invalid request",
+  "error.channelNotFound": "Channel not found",
+  "error.slaveNotFound": "Slave not found",
+  "error.deviceNotFound": "Device not found",
+  "error.coverNotFound": "Cover not found",
+  "error.deviceNotConnected": "Device isn't connected",
+  "error.deviceDisconnected": "Device disconnected",
+  "error.invalidOutput": "Invalid output value",
+  "error.invalidFeature": "Invalid feature",
+  "error.invalidDuration": "Invalid duration",
+
+  // Channel list
+  "channels.empty": "No channels",
+  "channels.new": "New channel",
+
+  // Channel card
+  "channel.showKeys": "Show keys",
+  "channel.hideKeys": "Hide keys",
+  "channel.moreActions": "More actions",
+  "channel.rename": "Rename",
+  "channel.rotateMasterKey": "Rotate master key",
+  "channel.rotateSlaveKey": "Rotate slave key",
+  "channel.rotateJoinKey": "Rotate join key",
+  "channel.kindDirect": "Direct",
+  "channel.kindHub": "Group",
+  "channel.kind": "Channel type",
+  "channel.online": "Online",
+  "channel.offline": "Offline",
+  "channel.mastersCount": "Master clients {count}",
+  "channel.slavesCount": "Slave clients {count}",
+  "channel.masterUrl": "Master URL",
+  "channel.slaveUrl": "Slave URL",
+  "channel.joinUrl": "Join URL",
+  "channel.showQr": "Show QR code for {name}",
+  "channel.qrLabel": "{name} QR code",
+  "channel.copyUrl": "Copy {name}",
+  "channel.openMasterApp": "Open master app",
+  "channel.openSlaveApp": "Open slave app",
+  "channel.noDevices": "No toys",
+  "channel.stop": "Stop",
+
+  // Slave clients of a hub
+  "slaves.title": "Slave clients",
+  "slaves.empty": "No slave clients",
+  "slaves.devicesCount": "Toys {count}",
+  "slaves.kick": "Kick {name}",
+  "slaves.punishing": "Punishment {seconds}s",
+
+  // Devices
+  "device.fallbackName": "Toy",
+  "device.sliderLabel": "{device} {output}",
+  "output.vibrate": "Vibrate",
+  "output.rotate": "Rotate",
+  "output.oscillate": "Oscillate",
+  "output.constrict": "Constrict",
+  "output.spray": "Spray",
+  "output.temperature": "Temperature",
+  "output.led": "LED",
+  "output.position": "Position",
+  "output.hwPositionWithDuration": "Position with duration",
+  "input.battery": "Battery",
+  "input.rssi": "Signal",
+  "input.button": "Button",
+  "input.pressure": "Pressure",
+  "input.position": "Position",
+
+  // Dialogs and toasts
+  "dialog.name": "Name",
+  "dialog.newChannel": "New channel",
+  "dialog.renameChannel": "Rename channel",
+  "dialog.kickConfirm": "Kick {name}?",
+  "dialog.kick": "Kick",
+  "dialog.rotateMasterConfirm": "Rotate master key?",
+  "dialog.rotateSlaveConfirm": "Rotate slave key?",
+  "dialog.rotateJoinConfirm": "Rotate join key?",
+  "dialog.rotate": "Rotate key",
+  "dialog.deleteConfirm": "Delete {name}?",
+  "toast.channelCreated": "Channel created",
+  "toast.kicked": "Kicked",
+  "toast.renamed": "Renamed",
+  "toast.keyRotated": "Key rotated",
+  "toast.deleted": "Deleted",
+  "toast.stopped": "Stopped",
+  "toast.copied": "Copied",
+  "toast.copyFailed": "Copy failed",
+} as const satisfies Record<string, Message>;

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hummingbird Slave</string>
+    <string name="title_activity_main">Hummingbird Slave</string>
+    <string name="package_name">dev.hummingbird.slave</string>
+    <string name="custom_url_scheme">dev.hummingbird.slave</string>
+</resources>

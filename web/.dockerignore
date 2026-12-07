@@ -1,0 +1,12 @@
+node_modules
+dist
+Dockerfile
+.dockerignore
+*.log
+.git
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.pem
+*.key
