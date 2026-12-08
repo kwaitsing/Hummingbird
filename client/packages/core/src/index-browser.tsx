@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   Button,
   Card,
@@ -18,6 +18,7 @@ import { LinkRow } from "./link-row";
 import {
   createIndexRoom,
   fetchIndex,
+  fetchRoomInfo,
   IndexError,
   parseRoomDescription,
   parseRoomName,
@@ -25,6 +26,7 @@ import {
   ROOM_NAME_MAX,
   roomImageUrl,
   roomTitle,
+  withOwnRooms,
   type IndexListing,
   type IndexRoom,
   type NewRoom,
@@ -147,6 +149,13 @@ export interface IndexBrowserProps {
   canJoin?: (room: IndexRoom) => boolean;
   /** Called with the index name once it is known, e.g. to label a saved index. */
   onName?: (name: string) => void;
+  /** Rooms this app created on this index, as created (with their keys). A listed one gets its slave key back, so its
+   * creator can join it again at any time; a private one is shown while it exists. */
+  ownRooms?: IndexRoom[];
+  /** A room was created here: keep it for `ownRooms`. */
+  onCreated?: (room: IndexRoom) => void;
+  /** One of `ownRooms` no longer exists on the server: forget it. */
+  onOwnRoomGone?: (room: IndexRoom) => void;
   /** Inside another card (the Slave app's Link card): a plain header and outlined room rows instead of a hero and
    * room cards, so no surface or shadow is stacked on another. */
   embedded?: boolean;
@@ -194,21 +203,25 @@ const ProfileList = ({ room, index, detailed }: { room: IndexRoom; index: Pairin
 };
 
 // Kind chip and occupancy of a room.
-const RoomMeta = ({ room }: { room: IndexRoom }) => {
+// A private room is not in the listing, so its occupancy is not known: it shows a Private chip instead.
+const RoomMeta = ({ room, own }: { room: IndexRoom; own: boolean }) => {
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Chip small tone={room.kind === "hub" ? "sky" : "neutral"}>{t(room.kind === "hub" ? "indexKindHub" : "indexKindDirect")}</Chip>
-      <span className="text-sm font-semibold text-on-surface-variant tabular-nums">
-        {t("indexOccupancy", { masters: room.masters, slaves: room.slaves })}
-      </span>
+      {own && <Chip small tone="ok">{t("indexYours")}</Chip>}
+      {room.listed ? (
+        <span className="text-sm font-semibold text-on-surface-variant tabular-nums">
+          {t("indexOccupancy", { masters: room.masters, slaves: room.slaves })}
+        </span>
+      ) : <Chip small tone="outline">{t("indexPrivate")}</Chip>}
     </div>
   );
 };
 
 // One room in the embedded list (outlined row): the room (a single channel: its slave's profile in place of a name) on
 // top, kind, occupancy and actions below, so names keep the full width on phones.
-const RoomRow = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; index: Pairing; joinable: boolean; onShare: () => void; onJoin: () => void }) => {
+const RoomRow = ({ room, index, own, joinable, onShare, onJoin }: { room: IndexRoom; index: Pairing; own: boolean; joinable: boolean; onShare: () => void; onJoin: () => void }) => {
   const t = useT();
   const slave = room.kind === "direct" ? room.profiles[0] : undefined;
   return (
@@ -224,7 +237,8 @@ const RoomRow = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; 
                 <strong className="truncate font-extrabold">{slave.name}</strong>
                 {slave.description && <ExpandableText text={slave.description} lines={2} className="text-sm" />}
               </>
-            ) : <strong className="truncate font-extrabold text-on-surface-variant">{t("indexWaitingSlave")}</strong>
+            ) : room.name ? <strong className="truncate font-extrabold">{room.name}</strong>
+              : <strong className="truncate font-extrabold text-on-surface-variant">{t("indexWaitingSlave")}</strong>
           ) : (
             <>
               <strong className="truncate font-extrabold">{room.name}</strong>
@@ -235,7 +249,7 @@ const RoomRow = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; 
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1"><RoomMeta room={room} /></div>
+        <div className="min-w-0 flex-1"><RoomMeta room={room} own={own} /></div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <IconButton icon="link" label={t("indexShare")} onClick={onShare} />
           {joinable && <Button onClick={onJoin}>{t("indexJoin")}</Button>}
@@ -246,7 +260,7 @@ const RoomRow = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; 
 };
 
 // One room as a card (Master app). A single channel leads with its slave's cover, name and description.
-const RoomCard = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; index: Pairing; joinable: boolean; onShare: () => void; onJoin: () => void }) => {
+const RoomCard = ({ room, index, own, joinable, onShare, onJoin }: { room: IndexRoom; index: Pairing; own: boolean; joinable: boolean; onShare: () => void; onJoin: () => void }) => {
   const t = useT();
   const slave = room.kind === "direct" ? room.profiles[0] : undefined;
   return (
@@ -259,7 +273,7 @@ const RoomCard = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom;
               : <div className="grid aspect-[16/9] w-full place-items-center"><Icon name="sparkle" className="size-12" /></div>}
           </div>
           <div className="min-w-0">
-            <strong className={cx("block truncate text-lg font-extrabold", !slave && "text-on-surface-variant")}>{slave ? slave.name : t("indexWaitingSlave")}</strong>
+            <strong className={cx("block truncate text-lg font-extrabold", !slave && "text-on-surface-variant")}>{slave ? slave.name : room.name || t("indexWaitingSlave")}</strong>
             {slave?.description && <ExpandableText text={slave.description} lines={3} className="text-sm" />}
           </div>
         </>
@@ -272,7 +286,7 @@ const RoomCard = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom;
           <ProfileList room={room} index={index} detailed />
         </>
       )}
-      <RoomMeta room={room} />
+      <RoomMeta room={room} own={own} />
       <div className="mt-auto flex flex-wrap justify-end gap-2">
         <Button variant="text" onClick={onShare}>
           <Icon name="link" className="size-5" /> {t("indexShare")}
@@ -343,7 +357,9 @@ const RoomSearch = ({ query, onChange }: { query: string; onChange: (query: stri
 
 // An index channel: its listed rooms (refreshed every few seconds), a Create action, and share links for each room.
 // Rooms are temporary: the server deletes one once nobody has been connected to it for a while.
-export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embedded = false }: IndexBrowserProps) => {
+export const IndexBrowser = ({
+  index, onJoin, canJoin = () => true, onName, ownRooms, onCreated, onOwnRoomGone, embedded = false,
+}: IndexBrowserProps) => {
   const t = useT();
   const toast = useToast();
   const [listing, setListing] = useState<IndexListing | null>(null);
@@ -353,11 +369,37 @@ export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embe
   const [open, setOpen] = useState(true);
   const [query, setQuery] = useState("");
   const listId = useId();
+  // Own rooms that exist but are not listed (private ones), refreshed with each load.
+  const [extra, setExtra] = useState<IndexRoom[]>([]);
+  // Rooms created here before `ownRooms` catches up (it is saved asynchronously by the app).
+  const [created, setCreated] = useState<IndexRoom[]>([]);
+  const own = [...(ownRooms ?? []), ...created.filter((room) => !ownRooms?.some((kept) => kept.id === room.id))];
+  const ownRef = useRef(own);
+  ownRef.current = own;
+  const goneRef = useRef(onOwnRoomGone);
+  goneRef.current = onOwnRoomGone;
 
   const load = useCallback(async () => {
     try {
       const next = await fetchIndex(index);
+      // Own rooms missing from the listing: private, or gone. Each is looked up by its Master address.
+      const missing = ownRef.current.filter((room) => !next.rooms.some((listed) => listed.id === room.id));
+      const found = await Promise.all(missing.map(async (room) => {
+        try {
+          const info = await fetchRoomInfo(index, room);
+          if (!info) {
+            goneRef.current?.(room);
+            setCreated((old) => old.filter((kept) => kept.id !== room.id));
+            return null;
+          }
+          return { ...room, name: room.kind === "direct" ? info.name : info.name || room.name };
+        } catch {
+          // Not reached: keep showing it.
+          return room;
+        }
+      }));
       setListing(next);
+      setExtra(found.filter((room): room is IndexRoom => room !== null));
       setError(null);
       onName?.(next.name);
     } catch (caught) {
@@ -381,6 +423,10 @@ export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embe
   const create = async (next: NewRoom) => {
     try {
       const room = await createIndexRoom(index, next);
+      setCreated((old) => [...old, room]);
+      // The load below already looks the new room up (a private one is not listed).
+      ownRef.current = [...ownRef.current, room];
+      onCreated?.(room);
       setCreating(false);
       setSharing(room);
       void load();
@@ -399,7 +445,7 @@ export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embe
       )}
     </>
   );
-  const rooms = listing?.rooms ?? [];
+  const { rooms, ownIds } = withOwnRooms(listing?.rooms ?? [], own, extra);
   // Searches room names and descriptions and the names and descriptions of their slaves.
   const shown = rooms.filter((room) =>
     matchesQuery(query, room.name, room.description, ...room.profiles.flatMap((profile) => [profile.name, profile.description])));
@@ -438,7 +484,7 @@ export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embe
                 {noMatches}
                 <ul aria-label={t("indexRooms")} className="flex flex-col gap-2">
                   {shown.map((room) => (
-                    <RoomRow key={room.id} room={room} index={index} joinable={canJoin(room)} onShare={() => setSharing(room)} onJoin={() => join(room)} />
+                    <RoomRow key={room.id} room={room} index={index} own={ownIds.has(room.id)} joinable={canJoin(room)} onShare={() => setSharing(room)} onJoin={() => join(room)} />
                   ))}
                 </ul>
               </>
@@ -486,7 +532,7 @@ export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embe
 
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         {shown.map((room) => (
-          <RoomCard key={room.id} room={room} index={index} joinable={canJoin(room)} onShare={() => setSharing(room)} onJoin={() => join(room)} />
+          <RoomCard key={room.id} room={room} index={index} own={ownIds.has(room.id)} joinable={canJoin(room)} onShare={() => setSharing(room)} onJoin={() => join(room)} />
         ))}
       </div>
       </div>

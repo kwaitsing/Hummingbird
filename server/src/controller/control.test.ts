@@ -388,11 +388,23 @@ describe("Hummingbird controller protocol", () => {
 
     controller.send({ type: "photo.request", bridge: bridgeId, seconds: 1, timeout: 30 });
     expect(await controller.expect("photo.requested")).toMatchObject({ bridge: bridgeId, by: welcome.controller });
-    expect(await bridge.expect("photo.request")).toMatchObject({ type: "photo.request" });
+    const request = await bridge.expect("photo.request");
+
+    // Nobody votes on the photo: without a single approval it is rejected, and the punishment starts.
+    const upload = await fetch(`${HTTP}/bridge/${channel.deviceKey}/${bridgeHttp}/photo/${String(request.request)}`, {
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+      body: png,
+    });
+    expect(upload.status).toBe(200);
+    let verdict = await bridge.next(8000);
+    while (verdict.type !== "verdict") verdict = await bridge.next(8000);
+    expect(verdict).toMatchObject({ result: "rejected" });
+    expect(await bridge.expect("punish")).toMatchObject({ type: "punish" });
 
     controller.close();
     bridge.close();
-  });
+  }, 15000);
 
   test("hub channel: slave profile description and hub description reach both sides", async () => {
     const channel = await api("POST", "/channels", { name: "described", kind: "hub" });

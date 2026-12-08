@@ -41,6 +41,7 @@ export const ru: { [K in keyof typeof en]: Message } = {
   indexMoreSlaves: "ещё {count}",
   indexSlaves: "Рабы",
   indexPrivate: "Приватная",
+  indexYours: "Ваша",
   indexJoin: "Войти",
   indexShare: "Поделиться",
   indexMasterLink: "Ссылка хозяина",

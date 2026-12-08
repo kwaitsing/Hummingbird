@@ -142,6 +142,10 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   batteryText: "允许后台运行，屏幕关闭时连接才不会中断。",
   batteryAllow: "允许",
   notNow: "稍后",
+  alertPhotoRequest: "请在时间结束前发送照片，否则会受到惩罚。",
+  alertsTitle: "通知",
+  alertsText: "应用在后台时，也能收到照片请求和新任务的通知。",
+  alertsAllow: "允许",
   // Chastity lock
   addLock: "添加锁",
   chastityLock: "贞操锁",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   Button,
@@ -45,6 +45,18 @@ export const SessionPage = () => {
   const now = useNow(hubActive);
   const t = useT();
 
+  // Devices of slaves under punishment: the punishment drives them, so the masters' controls are off (the server
+  // refuses their outputs too). Patterns playing on them end without sending anything.
+  const punishedDevices = hubMode && hub
+    ? hub.bridges.filter((bridge) => bridge.punishing !== null && bridge.punishing > now).flatMap((bridge) => bridge.devices.map((device) => device.index))
+    : [];
+  const punishedKey = punishedDevices.join(",");
+  useEffect(() => {
+    if (!session || !punishedKey) return;
+    const indexes = new Set(punishedKey.split(",").map(Number));
+    for (const target of session.details) if (indexes.has(target.deviceIndex)) session.cancelPattern(target.key);
+  }, [session, punishedKey]);
+
   if (!session) return null;
 
   if (session.notFound || session.unavailable) {
@@ -67,9 +79,9 @@ export const SessionPage = () => {
   const bridgeOf = new Map<number, string>();
   for (const bridge of bridges) for (const device of bridge.devices) bridgeOf.set(device.index, bridge.id);
   const unassigned = deviceIndexes.filter((index) => !bridgeOf.has(index));
-  const locked = new Set(
-    bridges.filter((bridge) => bridge.punishing !== null && bridge.punishing > now).flatMap((bridge) => bridge.devices.map((device) => device.index)),
-  );
+  const locked = new Set(punishedDevices);
+  // The open slave is being punished: every control of hers is greyed out.
+  const selectedPunished = selectedBridge !== undefined && selectedBridge.punishing !== null && selectedBridge.punishing > now;
   const vibrators = session.details.filter((target) => target.output === "vibrate" &&
     (!hubMode || bridgeOf.get(target.deviceIndex) === selectedBridge?.id));
   const activePattern = picker && picker !== "all" ? session.playing.get(picker)?.pattern.id : undefined;
@@ -93,8 +105,9 @@ export const SessionPage = () => {
   const allVibrators = vibrators.length > 0 && (
         <button
           type="button"
+          disabled={selectedPunished}
           onClick={() => setPicker("all")}
-          className="flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-shape-3xl bg-secondary-container px-6 text-left font-extrabold text-on-secondary-container shadow-elevation-1 transition-shadow duration-(--duration-fast) ease-effects hover:shadow-elevation-2"
+          className="flex min-h-16 w-full cursor-pointer items-center gap-4 rounded-shape-3xl bg-secondary-container px-6 text-left font-extrabold text-on-secondary-container shadow-elevation-1 transition-shadow duration-(--duration-fast) ease-effects hover:shadow-elevation-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:grayscale"
         >
           <span className="grid size-11 place-items-center rounded-full bg-secondary text-on-secondary">
             <Icon name="layers" className="size-6" />
@@ -110,12 +123,19 @@ export const SessionPage = () => {
     const isLocked = locked.has(index);
     const name = deviceLabel(targets[0]?.deviceName ?? "", bridge);
     return (
-      <Card key={index} className="flex flex-col gap-4 p-5 shadow-elevation-1">
+      <Card key={index} aria-disabled={isLocked || undefined}
+        className={cx("flex flex-col gap-4 p-5 shadow-elevation-1 transition-[opacity,filter] duration-(--duration-default)", isLocked && "opacity-60 grayscale")}>
         <div className="flex items-center gap-3">
           <Shape kind="cookie" className="size-11 bg-primary-container text-on-primary-container text-xl font-extrabold">
             <span aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase() || "?"}</span>
           </Shape>
           <h2 className="min-w-0 flex-1 truncate text-lg font-extrabold">{name}</h2>
+          {isLocked && (
+            <Chip tone="error" small>
+              <Icon name="lock" className="size-4" />
+              {t("hub.punishing")}
+            </Chip>
+          )}
           {session.batteries[index] !== undefined && (
             <Chip tone="sky" title={t("session.battery", { percent: Math.round(session.batteries[index]!) })}>
               <Icon name="battery" className="size-4" />
@@ -143,13 +163,14 @@ export const SessionPage = () => {
                   }}
                 />
                 <div className="flex flex-wrap items-center gap-3">
-                  <Chip tone={tone} title={t("session.patternFor", { label: shortLabel })} onClick={() => setPicker(target.key)}>
+                  <Chip tone={tone} title={t("session.patternFor", { label: shortLabel })} onClick={isLocked ? undefined : () => setPicker(target.key)}>
                     <Icon name="wave" className="size-4" />
                     {playing?.pattern.name ?? t("common.none")}
                   </Chip>
                   <SpeedStepper
                     label={t("session.speedFor", { label: shortLabel })}
                     value={speeds[target.key] ?? 1}
+                    disabled={isLocked}
                     onChange={(speed) => {
                       setSpeeds((old) => ({ ...old, [target.key]: speed }));
                       if (playing) session.play(target.key, playing.pattern, speed);
@@ -280,6 +301,7 @@ export const SessionPage = () => {
         label={selectedBridge ? t("session.stopSlave") : t("session.stopAll")}
         extended
         tone="error"
+        disabled={selectedPunished}
         onClick={() => {
           if (selectedBridge) {
             for (const target of session.details) {

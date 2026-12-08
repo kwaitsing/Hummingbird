@@ -142,6 +142,10 @@ export const fr: { [K in keyof typeof en]: Message } = {
   batteryText: "Autorisez l’arrière-plan pour garder la connexion écran éteint.",
   batteryAllow: "Autoriser",
   notNow: "Plus tard",
+  alertPhotoRequest: "Envoie une photo avant la fin du temps imparti, sinon tu seras puni·e.",
+  alertsTitle: "Notifications",
+  alertsText: "Sois prévenu·e des demandes de photo et des nouvelles tâches quand l’app est en arrière-plan.",
+  alertsAllow: "Autoriser",
   // Chastity lock
   addLock: "Ajouter un cadenas",
   chastityLock: "Cadenas de chasteté",

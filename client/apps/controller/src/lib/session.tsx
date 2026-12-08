@@ -41,7 +41,9 @@ interface FullSession extends SessionApi {
   details: TargetDetails[]; batteries: Record<number, number>; server?: Server;
   unavailable: boolean; notFound: boolean; levels: Record<string, number>;
   play: (key: string, pattern: Pattern, speed: number) => void;
-  stopPattern: (key: string) => void; playing: Map<string, { pattern: Pattern; speed: number }>;
+  stopPattern: (key: string) => void;
+  /** Ends a pattern without sending a level. */
+  cancelPattern: (key: string) => void; playing: Map<string, { pattern: Pattern; speed: number }>;
 }
 
 // The raw controller socket, shared with the hub layer (lib/hub.tsx) so a channel needs only one connection.
@@ -359,7 +361,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
 
   const channel = useMemo<ControlChannel>(() => ({ kind, connected: status === "connected", origin, send, subscribe }), [kind, status, origin, send, subscribe]);
   return (
-    <Context.Provider value={{ server, status, targets: details, details, selected, setSelected, setLevel, stopAll, batteries, unavailable, notFound, levels, play: player.play, stopPattern: player.stop, playing: player.active }}>
+    <Context.Provider value={{ server, status, targets: details, details, selected, setSelected, setLevel, stopAll, batteries, unavailable, notFound, levels, play: player.play, stopPattern: player.stop, cancelPattern: player.cancel, playing: player.active }}>
       <ChannelContext.Provider value={channel}>{children}</ChannelContext.Provider>
     </Context.Provider>
   );

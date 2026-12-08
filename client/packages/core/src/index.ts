@@ -25,6 +25,7 @@ export {
 export {
   createIndexRoom,
   fetchIndex,
+  fetchRoomInfo,
   IndexError,
   parseIndexListing,
   parseIndexRoom,
@@ -34,10 +35,12 @@ export {
   ROOM_NAME_MAX,
   roomImageUrl,
   roomTitle,
+  withOwnRooms,
   type IndexListing,
   type IndexRoom,
   type NewRoom,
   type RoomKind,
+  type RoomInfo,
   type RoomProfile,
 } from "./index-rooms";
 export { IndexBrowser, roomLinks, type IndexBrowserProps } from "./index-browser";

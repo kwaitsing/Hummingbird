@@ -23,6 +23,8 @@ export const createPlayer = (setLevel: (key: string, level: number) => void, onC
       tick(); onChange();
     },
     stop: (key: string) => { if (active.delete(key)) { setLevel(key, 0); onChange(); } },
+    // Ends a pattern without sending anything (the toy is not ours to set, e.g. its slave is being punished).
+    cancel: (key: string) => { if (active.delete(key)) onChange(); },
     cancelAll: () => { active.clear(); if (timer) clearInterval(timer); timer = undefined; onChange(); },
     active,
   };

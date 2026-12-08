@@ -11,6 +11,9 @@ export interface KeepAlivePlugin {
   start(options: { title: string; text: string; stopLabel?: string }): Promise<void>;
   update(options: { title: string; text: string }): Promise<void>;
   stop(): Promise<void>;
+  /** Heads-up notification on the "alerts" channel; skipped while the app is in front (`shown: false`). */
+  showAlert(options: { tag: string; title: string; text: string }): Promise<{ shown: boolean }>;
+  cancelAlert(options: { tag: string }): Promise<void>;
   sleep(options: { ms: number }): Promise<void>;
   batteryOptimization(): Promise<{ ignoring: boolean }>;
   requestIgnoreBatteryOptimization(): Promise<void>;

@@ -1,4 +1,4 @@
-import { shareLink, type Pairing } from "./pairing";
+import { pairingOn, shareLink, type Pairing } from "./pairing";
 
 // Index channels (server docs/INDEX.md): one shared key lists the index's rooms and creates temporary ones, over plain
 // HTTP. Each room is an ordinary hub or direct channel with its own Master (control) and Slave (device) keys; the apps
@@ -167,4 +167,34 @@ export const createIndexRoom = async (index: Pairing, room: NewRoom): Promise<In
   const created = parseIndexRoom(await response.json());
   if (!created) throw new IndexError("Unexpected reply", response.status);
   return created;
+};
+
+/** A room's name (a single channel: its slave's, "" while none) and kind, read from its Master address. */
+export interface RoomInfo {
+  name: string;
+  kind: string;
+}
+
+/** Looks a room up by its controller key (`/control/<key>/info`): null once the room is gone (401), whatever the index
+ * lists. Throws IndexError when the server was not reached or answered otherwise. */
+export const fetchRoomInfo = async (index: Pairing, room: Pick<IndexRoom, "controllerKey">): Promise<RoomInfo | null> => {
+  const response = await request(`${shareLink(pairingOn(index, "control", room.controllerKey))}/info`);
+  if (response.status === 401) return null;
+  if (!response.ok) throw await errorOf(response);
+  const body = (await response.json()) as unknown;
+  if (!isRecord(body) || typeof body.name !== "string" || typeof body.kind !== "string") throw new IndexError("Unexpected reply", response.status);
+  return { name: body.name, kind: body.kind };
+};
+
+/** The listing with this app's own rooms (as created, with their keys) folded in: a listed one gets its slave key back
+ * (a single channel's is left out of listings), and `extra` (own rooms that still exist but are not listed, i.e.
+ * private ones) come first. Returns the rooms and the ids of the own ones. */
+export const withOwnRooms = (listed: IndexRoom[], own: IndexRoom[], extra: IndexRoom[]): { rooms: IndexRoom[]; ownIds: Set<string> } => {
+  const keys = new Map(own.filter((room) => room.deviceKey).map((room) => [room.id, room.deviceKey!]));
+  const listedIds = new Set(listed.map((room) => room.id));
+  const rooms = [
+    ...extra.filter((room) => !listedIds.has(room.id)),
+    ...listed.map((room) => (room.deviceKey || !keys.has(room.id) ? room : { ...room, deviceKey: keys.get(room.id)! })),
+  ];
+  return { rooms, ownIds: new Set(own.map((room) => room.id)) };
 };

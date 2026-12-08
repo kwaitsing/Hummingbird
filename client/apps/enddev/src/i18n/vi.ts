@@ -142,6 +142,10 @@ export const vi: { [K in keyof typeof en]: Message } = {
   batteryText: "Cho phép chạy nền để giữ kết nối khi tắt màn hình.",
   batteryAllow: "Cho phép",
   notNow: "Để sau",
+  alertPhotoRequest: "Gửi ảnh trước khi hết giờ, nếu không sẽ bị phạt.",
+  alertsTitle: "Thông báo",
+  alertsText: "Nhận thông báo về yêu cầu ảnh và nhiệm vụ mới khi ứng dụng chạy nền.",
+  alertsAllow: "Cho phép",
   // Chastity lock
   addLock: "Thêm khóa",
   chastityLock: "Khóa trinh tiết",

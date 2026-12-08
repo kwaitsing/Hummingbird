@@ -92,7 +92,7 @@ clears it. An absent field means a legacy device or server: controllers can use 
 { "type": "stop" }               // stop everything on the channel
 ```
 
-`value` must be an integer inside the feature's configured `value` range, and is forwarded unchanged. `duration` is required for `hw_position_with_duration`, must be inside its configured `duration` range, and is rejected for other outputs. Outputs are not acknowledged; an invalid one gets an `error`. While a hub bridge is being punished, outputs and stops for its devices are ignored (HUB.md).
+`value` must be an integer inside the feature's configured `value` range, and is forwarded unchanged. `duration` is required for `hw_position_with_duration`, must be inside its configured `duration` range, and is rejected for other outputs. Outputs are not acknowledged; an invalid one gets an `error`. While a hub bridge is being punished, outputs and stops for its devices are refused with `error` `code: "punished"`; a `stop` without `index` skips them (HUB.md).
 
 When the last controller disconnects, all outputs on the channel are stopped.
 

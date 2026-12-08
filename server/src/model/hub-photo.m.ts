@@ -68,21 +68,23 @@ const finishVote = (roomState: Room, request: PhotoRequest) => {
   const { link } = request;
   // Runs once: at the deadline, or earlier when decided (closeIfDecided).
   if (link.pending !== request || !request.image) return;
-  // Veto rule: one reject vote rejects the photo (and starts the punishment).
+  // Veto rule: one reject vote rejects the photo (and starts the punishment). Without a single approval (nobody
+  // voted, or only rejects) it is rejected too, like a task's proof photo.
   const tally = tallyVotes(request.votes, "veto");
+  const result = tally.approve === 0 || tally.reject > 0 ? "rejected" as const : "approved" as const;
   link.pending = null;
   clearTimeout(request.timer);
   request.timer = undefined;
   broadcastControllers(roomState, {
     type: "verdict",
     request: request.id,
-    result: tally.result,
+    result,
     approve: tally.approve,
     reject: tally.reject,
   });
-  if (link.ready) send(link.socket, { type: "verdict", request: request.id, result: tally.result });
+  if (link.ready) send(link.socket, { type: "verdict", request: request.id, result });
   retainPhoto(roomState, request);
-  if (tally.result === "rejected") startPunishment(roomState, link, request.seconds);
+  if (result === "rejected") startPunishment(roomState, link, request.seconds);
 };
 
 // Ends a request without a photo. An explicit rejection forgets the request. A timeout keeps a short-lived record,

@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.annotation.NonNull;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -37,6 +38,8 @@ import java.util.concurrent.TimeUnit;
  *   batteryOptimization(): Promise&lt;{ ignoring }&gt;
  *   requestIgnoreBatteryOptimization(): Promise&lt;void&gt;
  *   networkStatus(): Promise&lt;{ connected, type }&gt;         (extra: current value of the "network" event)
+ *   showAlert({ tag, title, text }): Promise&lt;{ shown }&gt;     heads-up alert (photo request, task); not while in front
+ *   cancelAlert({ tag }): Promise&lt;void&gt;
  *   events: "network" { connected, type: wifi|cellular|ethernet|other|none }, "stopRequested", "resume"
  * </pre>
  */
@@ -59,6 +62,8 @@ public class KeepAlivePlugin extends Plugin {
     private ConnectivityManager.NetworkCallback networkCallback;
     private String lastNetwork = null;
     private boolean notificationPermissionAsked = false;
+    /** Activity resumed (on screen): alerts are left to the app's own UI then. */
+    private volatile boolean inForeground = true;
 
     @Override
     public void load() {
@@ -68,7 +73,13 @@ public class KeepAlivePlugin extends Plugin {
 
     @Override
     protected void handleOnResume() {
+        inForeground = true;
         notifyListeners("resume", new JSObject());
+    }
+
+    @Override
+    protected void handleOnPause() {
+        inForeground = false;
     }
 
     @Override
@@ -153,6 +164,43 @@ public class KeepAlivePlugin extends Plugin {
     private void stopService() {
         Context context = getContext();
         context.stopService(new Intent(context, KeepAliveService.class));
+    }
+
+    // ---- alerts -------------------------------------------------------------------------------------
+
+    @SuppressWarnings("MissingPermission") // POST_NOTIFICATIONS checked via areNotificationsEnabled()
+    @PluginMethod
+    public void showAlert(PluginCall call) {
+        String tag = call.getString("tag");
+        String title = call.getString("title");
+        String text = call.getString("text");
+        if (tag == null || title == null || text == null) {
+            call.reject("tag, title and text are required");
+            return;
+        }
+        JSObject ret = new JSObject();
+        Context context = getContext();
+        NotificationManagerCompat nm = NotificationManagerCompat.from(context);
+        if (inForeground || !nm.areNotificationsEnabled()) {
+            ret.put("shown", false);
+            call.resolve(ret);
+            return;
+        }
+        Alerts.createChannel(context);
+        nm.notify(tag, Alerts.NOTIFICATION_ID, Alerts.build(context, title, text));
+        ret.put("shown", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void cancelAlert(PluginCall call) {
+        String tag = call.getString("tag");
+        if (tag == null) {
+            call.reject("tag is required");
+            return;
+        }
+        NotificationManagerCompat.from(getContext()).cancel(tag, Alerts.NOTIFICATION_ID);
+        call.resolve();
     }
 
     // ---- timers -------------------------------------------------------------------------------------

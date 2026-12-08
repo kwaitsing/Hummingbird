@@ -41,6 +41,7 @@ export const ja: { [K in keyof typeof en]: Message } = {
   indexMoreSlaves: "他 {count} 人",
   indexSlaves: "奴隷",
   indexPrivate: "非公開",
+  indexYours: "自分の",
   indexJoin: "参加",
   indexShare: "共有",
   indexMasterLink: "主人用リンク",

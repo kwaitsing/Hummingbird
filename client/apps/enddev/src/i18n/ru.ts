@@ -142,6 +142,10 @@ export const ru: { [K in keyof typeof en]: Message } = {
   batteryText: "Разрешите работу в фоне, чтобы связь не обрывалась при выключенном экране.",
   batteryAllow: "Разрешить",
   notNow: "Не сейчас",
+  alertPhotoRequest: "Отправь фото, пока не вышло время, иначе будет наказание.",
+  alertsTitle: "Уведомления",
+  alertsText: "Получай уведомления о запросах фото и новых заданиях, когда приложение в фоне.",
+  alertsAllow: "Разрешить",
   // Chastity lock
   addLock: "Добавить замок",
   chastityLock: "Замок верности",

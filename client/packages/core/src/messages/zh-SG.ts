@@ -41,6 +41,7 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   indexMoreSlaves: "还有 {count} 人",
   indexSlaves: "性奴端",
   indexPrivate: "私密",
+  indexYours: "我的",
   indexJoin: "加入",
   indexShare: "分享",
   indexMasterLink: "主人端链接",

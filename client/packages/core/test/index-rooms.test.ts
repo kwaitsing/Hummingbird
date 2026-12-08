@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseIndexListing, parseIndexRoom, parseRoomDescription, parseRoomName, roomImageUrl, roomTitle } from "../src/index-rooms";
+import { parseIndexListing, parseIndexRoom, parseRoomDescription, parseRoomName, roomImageUrl, roomTitle, withOwnRooms } from "../src/index-rooms";
 import { parsePairingUrl } from "../src/pairing";
 import { roomLinks } from "../src/index-browser";
 
@@ -74,5 +74,23 @@ describe("index replies", () => {
     expect(parseRoomName("🍑".repeat(65))).toBeNull();
     expect(parseRoomName("two\nlines")).toBeNull();
     expect(parseRoomName("   ")).toBeNull();
+  });
+});
+
+describe("own rooms", () => {
+  const direct = { ...room, id: "d1", name: "", kind: "direct" as const, deviceKey: "c".repeat(32) };
+  const { deviceKey: _, ...listedDirect } = direct;
+  const hidden = { ...room, id: "p1", listed: false };
+  test("a listed single channel gets its creator's slave key back", () => {
+    const { rooms, ownIds } = withOwnRooms([room as never, listedDirect as never], [direct as never], []);
+    expect(rooms.map((entry) => entry.deviceKey)).toEqual([room.deviceKey, direct.deviceKey]);
+    expect([...ownIds]).toEqual(["d1"]);
+  });
+  test("private own rooms come first; listed ones are not doubled", () => {
+    const { rooms } = withOwnRooms([room as never], [hidden as never], [hidden as never, room as never]);
+    expect(rooms.map((entry) => entry.id)).toEqual(["p1", "r1"]);
+  });
+  test("other rooms keep a missing slave key missing", () => {
+    expect(withOwnRooms([listedDirect as never], [], []).rooms[0]?.deviceKey).toBeUndefined();
   });
 });

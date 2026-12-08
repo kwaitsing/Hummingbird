@@ -23,6 +23,10 @@ export const parseDescription = (value: string): string | null => {
   return Array.from(text).length <= DESCRIPTION_MAX ? text : null;
 };
 
+/** Notification tags: one for the open photo request, one per task. */
+export const PHOTO_ALERT = "photo";
+export const taskAlertTag = (id: string) => `task-${id}`;
+
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export interface StoredProfile {
@@ -105,6 +109,8 @@ export class Hub {
   tasks: SlaveTask[] = [];
   change: () => void = () => {};
   notify: (message: string) => void = () => {};
+  /** System notification for what needs the slave while the app is in the background (see native/alerts.ts). */
+  alert: (alert: { tag: string; title: string; text: string }) => void = () => {};
   private send: (message: Wire) => void = () => {};
   // HTTP base for this hub's bridge routes, e.g. https://host/bridge/<joinKey>. Null when unpaired.
   private base: () => string | null = () => null;
@@ -182,6 +188,7 @@ export class Hub {
     if (m.type === "photo.request") {
       this.request = { id: String(m.request), deadline: Number(m.deadline), sending: false, sent: false };
       vibrate([300, 150, 300]);
+      this.alert({ tag: PHOTO_ALERT, title: t("photoRequest"), text: t("alertPhotoRequest") });
       this.change();
     } else if (m.type === "photo.timeout") {
       if (this.request?.id === m.request) {
@@ -207,6 +214,7 @@ export class Hub {
       if (!previous) {
         vibrate([200, 100, 200]);
         this.notify(t("newTask"));
+        this.alert({ tag: taskAlertTag(task.id), title: t("newTask"), text: task.text });
       } else if (previous.status !== task.status && task.status === "done") {
         this.notify(t("taskApprovedNotice"));
       } else if (previous.status !== task.status && task.status === "failed") {

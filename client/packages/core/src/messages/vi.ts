@@ -41,6 +41,7 @@ export const vi: { [K in keyof typeof en]: Message } = {
   indexMoreSlaves: "+{count} người nữa",
   indexSlaves: "Nô lệ",
   indexPrivate: "Riêng tư",
+  indexYours: "Của bạn",
   indexJoin: "Tham gia",
   indexShare: "Chia sẻ",
   indexMasterLink: "Liên kết Chủ nhân",

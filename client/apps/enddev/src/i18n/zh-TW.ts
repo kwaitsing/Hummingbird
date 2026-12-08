@@ -142,6 +142,10 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   batteryText: "允許背景執行，螢幕關閉時連線才不會中斷。",
   batteryAllow: "允許",
   notNow: "稍後",
+  alertPhotoRequest: "請在時間結束前傳送照片，否則會受到懲罰。",
+  alertsTitle: "通知",
+  alertsText: "App 在背景執行時，也能收到照片請求和新任務的通知。",
+  alertsAllow: "允許",
   // Chastity lock
   addLock: "新增鎖",
   chastityLock: "貞操鎖",

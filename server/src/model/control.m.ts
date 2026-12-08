@@ -8,6 +8,7 @@ import {
   dropEmptyRoom,
   levelViews,
   getRoom,
+  isPunished,
   isReadingValue,
   readInput,
   readyLinks,
@@ -48,7 +49,7 @@ const HANDSHAKE_TIMEOUT_MS = 10000;
 const MAX_AGENT_LENGTH = 128;
 const MAX_INPUT_LENGTH = 128;
 
-type ErrorCode = "bad_message" | "not_found" | "unavailable" | "unsupported";
+type ErrorCode = "bad_message" | "not_found" | "unavailable" | "unsupported" | "punished";
 
 class ControlError extends Error {
   constructor(readonly code: ErrorCode, message: string) {
@@ -117,6 +118,11 @@ const requireLink = (device: Device) => {
   if (!device.link.ready) fail("unavailable", "Device link is not connected");
 };
 
+// A punished slave's toys belong to the punishment until it ends: masters cannot set or stop them.
+const requireNotPunished = (device: Device) => {
+  if (isPunished(device.link)) fail("punished", "This slave is being punished");
+};
+
 const handleOutput = (roomState: Room, message: Record<string, unknown>) => {
   const device = findDevice(roomState, message.index);
   const { feature, output, value, duration } = message;
@@ -127,6 +133,7 @@ const handleOutput = (roomState: Room, message: Record<string, unknown>) => {
     fail("bad_message", "duration is only valid for hw_position_with_duration");
   }
   requireLink(device);
+  requireNotPunished(device);
   try {
     validateOutput(roomState, device.index, feature as number, output as string, value as number, duration as number);
   } catch (error) {
@@ -136,7 +143,10 @@ const handleOutput = (roomState: Room, message: Record<string, unknown>) => {
 };
 
 const handleStop = (roomState: Room, message: Record<string, unknown>) => {
-  stopAll(roomState, message.index === undefined ? undefined : findDevice(roomState, message.index));
+  const device = message.index === undefined ? undefined : findDevice(roomState, message.index);
+  // Stopping everything skips punished slaves; stopping one of their toys is refused.
+  if (device) requireNotPunished(device);
+  stopAll(roomState, device);
 };
 
 // Finds a sensor that supports `command` ("Read" or "Subscribe").

@@ -140,6 +140,10 @@ export const en = {
   batteryText: "Allow background use so the connection survives screen-off.",
   batteryAllow: "Allow",
   notNow: "Not now",
+  alertPhotoRequest: "Send a photo before time runs out, or you will be punished.",
+  alertsTitle: "Notifications",
+  alertsText: "Get notified of photo requests and new tasks while the app is in the background.",
+  alertsAllow: "Allow",
   // Chastity lock
   addLock: "Add lock",
   chastityLock: "Chastity lock",

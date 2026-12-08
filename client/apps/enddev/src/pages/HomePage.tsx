@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   APP_VERSION,
+  collection,
   IndexBrowser,
   pairingOn,
   parsePairingUrl,
@@ -39,6 +40,11 @@ import { Link, links } from "../lib/link";
 
 // Key of the saved index link (server docs/INDEX.md) in the `link` store, next to the room link itself.
 const INDEX_KEY = "index";
+// Rooms this slave created on an index, as the server returned them (with both keys), keyed "<index url> <room id>".
+// A single channel's slave key comes only in the create reply, so without this its creator could not get back in.
+// Rooms the server no longer has are dropped when the index looks them up.
+const ownRooms = collection<IndexRoom>("index-own-rooms");
+const ownRoomKey = (index: Pairing, room: IndexRoom) => `${index.url} ${room.id}`;
 import { PhotoRequestSheet } from "../components/PhotoRequestSheet";
 import { ProfileCard } from "../components/ProfileCard";
 import { PunishmentBanner } from "../components/PunishmentBanner";
@@ -51,6 +57,8 @@ import { BatteryCard } from "../components/BatteryCard";
 import { DevicePicker } from "../native/DevicePicker";
 import { isNative } from "../native/platform";
 import { useBatteryPrompt, useKeepAlive } from "../native/useNative";
+import { useAlertPrompt, useAlerts } from "../native/useAlerts";
+import { AlertsCard } from "../components/AlertsCard";
 
 // The Android app bundles its assets: no web updates to pick up, and a reload would drop the toys.
 const useUpdater: typeof useVersionUpdater = isNative ? () => {} : useVersionUpdater;
@@ -88,7 +96,23 @@ export const HomePage = () => {
   const [indexPairing, setIndexPairing] = useState<Pairing | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const indexMode = indexPairing !== null && !link.url;
+  const [ownIndexRooms, setOwnIndexRooms] = useState<IndexRoom[]>([]);
   const t = useT();
+
+  // This slave's own rooms on the saved index.
+  useEffect(() => {
+    if (!indexPairing) { setOwnIndexRooms([]); return; }
+    let active = true;
+    const prefix = `${indexPairing.url} `;
+    const load = () => {
+      void ownRooms.list().then((entries) => {
+        if (active) setOwnIndexRooms(entries.filter((entry) => entry.key.startsWith(prefix)).map((entry) => entry.value));
+      }, () => {});
+    };
+    load();
+    const unsubscribe = ownRooms.subscribe(load);
+    return () => { active = false; unsubscribe(); };
+  }, [indexPairing]);
 
   useEffect(() => {
     let active = true;
@@ -106,6 +130,9 @@ export const HomePage = () => {
   useUpdater({ refreshServer: link.refreshVersion });
   useKeepAlive(link, bridge);
   const battery = useBatteryPrompt(link.status === "linked");
+  useAlerts(hub);
+  // Browsers: notifications for photo requests and tasks need a permission, asked once a link can get them.
+  const alertPrompt = useAlertPrompt(link.status === "linked" && hub.bridgeId !== null && !isNative);
   const title = t("appTitle");
   useEffect(() => { document.title = title; }, [title]);
 
@@ -172,15 +199,23 @@ export const HomePage = () => {
   };
 
   // Joins a room of the index as this slave: its device address, like any pairing link. A single channel only has
-  // one for whoever created it; the index hides Join for the others (canJoinRoom).
+  // one for whoever created it (kept in ownRooms, so its creator can come back at any time); the index hides Join for
+  // the others (canJoinRoom).
   const joinRoom = async (room: IndexRoom) => {
     if (!indexPairing || !room.deviceKey) return;
     await link.pair(shareLink(pairingOn(indexPairing, "device", room.deviceKey)));
     setBrowsing(false);
   };
   const canJoinRoom = (room: IndexRoom) => room.deviceKey !== undefined;
+  const keepOwnRoom = (room: IndexRoom) => {
+    if (indexPairing) void ownRooms.put(ownRoomKey(indexPairing, room), room).catch((e) => toast(errorText(e)));
+  };
+  const forgetOwnRoom = (room: IndexRoom) => {
+    if (indexPairing) void ownRooms.delete(ownRoomKey(indexPairing, room)).catch(() => {});
+  };
 
   const forgetIndex = async () => {
+    // Own rooms stay saved: opening the same index again brings them back (gone ones are dropped then).
     await links.delete(INDEX_KEY);
     setIndexPairing(null);
     setBrowsing(false);
@@ -266,7 +301,8 @@ export const HomePage = () => {
           {/* No room yet, but an index is saved: the Link card is the room picker. */}
           {indexPairing && !link.url && !pairing && (
             <>
-              <IndexBrowser index={indexPairing} onJoin={joinRoom} canJoin={canJoinRoom} embedded />
+              <IndexBrowser index={indexPairing} onJoin={joinRoom} canJoin={canJoinRoom} ownRooms={ownIndexRooms}
+                onCreated={keepOwnRoom} onOwnRoomGone={forgetOwnRoom} embedded />
               <div className="anim-fade-in flex flex-wrap justify-end gap-2 border-t border-outline-variant pt-3">
                 <Button variant="text" onClick={() => setPairing(true)}>{t("indexOtherLink")}</Button>
                 <Button variant="text" onClick={() => void forgetIndex()}>{t("indexForget")}</Button>
@@ -312,12 +348,14 @@ export const HomePage = () => {
                 <h2 className="min-w-0 flex-1 text-2xl font-extrabold">{t("indexSwitchRoom")}</h2>
                 <IconButton icon="close" label={t("close")} onClick={() => setBrowsing(false)} />
               </div>
-              <IndexBrowser index={indexPairing} onJoin={joinRoom} canJoin={canJoinRoom} embedded />
+              <IndexBrowser index={indexPairing} onJoin={joinRoom} canJoin={canJoinRoom} ownRooms={ownIndexRooms}
+                onCreated={keepOwnRoom} onOwnRoomGone={forgetOwnRoom} embedded />
             </div>
           </NativeDialog>
         )}
 
         {battery.show && <BatteryCard onAllow={battery.allow} onDismiss={battery.dismiss} />}
+        {alertPrompt.show && <AlertsCard onAllow={alertPrompt.allow} onDismiss={alertPrompt.dismiss} />}
 
         {hub.profileRequired && <ProfileCard hub={hub} collapsible />}
         {group && hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}

@@ -45,3 +45,20 @@ describe("player scheduler", () => {
     expect(clear).toHaveBeenCalled();
   });
 });
+
+describe("player cancel", () => {
+  test("ends a pattern without sending a level", () => {
+    const values: number[] = [];
+    let changes = 0;
+    const player = createPlayer((_key, value) => values.push(value), () => { changes++; });
+    player.play("a", pattern, 1);
+    const sent = values.length;
+    player.cancel("a");
+    expect(player.active.size).toBe(0);
+    expect(values.length).toBe(sent);
+    expect(changes).toBe(2);
+    player.cancel("a");
+    expect(changes).toBe(2);
+    player.cancelAll();
+  });
+});

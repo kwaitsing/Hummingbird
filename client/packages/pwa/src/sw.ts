@@ -11,6 +11,7 @@
 //   navigations             network first, falling back to the cached /index.html (SPA shell).
 //   /assets/*, precached    cache first; misses are fetched and stored.
 //   other same-origin GETs  network.
+//   notificationclick       focus an open window of the app, or open it.
 
 declare const __CACHE_NAME__: string;
 declare const __CACHE_PREFIX__: string;
@@ -94,4 +95,20 @@ scope.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/assets/") || PRECACHED.has(url.pathname)) {
     event.respondWith(cacheFirst(request));
   }
+});
+
+// A notification the app showed (enddev: photo requests and tasks): bring the app to the front, or open it.
+scope.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await scope.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windows.find((client) => new URL(client.url).origin === scope.location.origin);
+      if (open) {
+        await open.focus();
+        return;
+      }
+      await scope.clients.openWindow("/");
+    })(),
+  );
 });

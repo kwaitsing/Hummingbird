@@ -142,6 +142,10 @@ export const de: { [K in keyof typeof en]: Message } = {
   batteryText: "Erlaube den Hintergrundbetrieb, damit die Verbindung bei ausgeschaltetem Bildschirm bestehen bleibt.",
   batteryAllow: "Erlauben",
   notNow: "Später",
+  alertPhotoRequest: "Schicke ein Foto, bevor die Zeit abläuft, sonst wirst du bestraft.",
+  alertsTitle: "Benachrichtigungen",
+  alertsText: "Lass dich über Fotoanfragen und neue Aufgaben benachrichtigen, während die App im Hintergrund läuft.",
+  alertsAllow: "Erlauben",
   // Chastity lock
   addLock: "Schloss hinzufügen",
   chastityLock: "Keuschheitsschloss",

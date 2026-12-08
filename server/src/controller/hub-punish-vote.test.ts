@@ -239,6 +239,27 @@ describe("single channel punishment vote (yes/no)", () => {
     for (const peer of [m1.controller, m2.controller, m3.controller, alice.bridge]) peer.close();
   });
 
+  test("masters cannot set or stop a punished slave's toys", async () => {
+    const channel = await api("POST", "/channels", { name: "solo locked" });
+    const alice = await joinBridge(String(channel.deviceKey), "Alice");
+    alice.bridge.send({ type: "device.add", id: "toy", protocol: "custom", name: "Toy", features: [{ index: 0, description: "", output: { vibrate: { value: [0, 20] } } }] });
+    await alice.bridge.expect("device.added");
+    const m1 = await joinController(String(channel.controllerKey));
+    m1.controller.send({ type: "output", index: 0, feature: 0, output: "vibrate", value: 5 });
+    expect(await m1.controller.expect("level")).toMatchObject({ index: 0, value: 5 });
+
+    m1.controller.send({ type: "punish.vote.start", seconds: 5 });
+    const started = (await m1.controller.expect("punish.vote")).vote as Frame;
+    m1.controller.send({ type: "punish.vote", vote: started.id, approve: true });
+    await m1.controller.expect("punish", frame => frame.bridge === alice.id);
+
+    m1.controller.send({ type: "output", index: 0, feature: 0, output: "vibrate", value: 7 });
+    expect(await m1.controller.expect("error")).toMatchObject({ ref: "output", code: "punished" });
+    m1.controller.send({ type: "stop", index: 0 });
+    expect(await m1.controller.expect("error")).toMatchObject({ ref: "stop", code: "punished" });
+    for (const peer of [m1.controller, alice.bridge]) peer.close();
+  });
+
   test("a majority of no closes the vote early and spares the slave", async () => {
     const channel = await api("POST", "/channels", { name: "solo spare" });
     const alice = await joinBridge(String(channel.deviceKey), "Alice");

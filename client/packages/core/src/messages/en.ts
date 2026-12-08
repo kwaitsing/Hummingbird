@@ -39,6 +39,7 @@ export const en = {
   indexMoreSlaves: "+{count} more",
   indexSlaves: "Slaves",
   indexPrivate: "Private",
+  indexYours: "Yours",
   indexJoin: "Join",
   indexShare: "Share",
   indexMasterLink: "Master link",

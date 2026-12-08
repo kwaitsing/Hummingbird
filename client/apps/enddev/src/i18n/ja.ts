@@ -142,6 +142,10 @@ export const ja: { [K in keyof typeof en]: Message } = {
   batteryText: "画面オフでも接続が切れないよう、バックグラウンド動作を許可してください。",
   batteryAllow: "許可",
   notNow: "後で",
+  alertPhotoRequest: "時間内に写真を送ってください。間に合わないとお仕置きです。",
+  alertsTitle: "通知",
+  alertsText: "アプリがバックグラウンドのときも、写真リクエストや新しいタスクを通知します。",
+  alertsAllow: "許可",
   // Chastity lock
   addLock: "ロックを追加",
   chastityLock: "貞操ロック",
