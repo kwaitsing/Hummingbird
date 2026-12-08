@@ -56,7 +56,13 @@ const BridgeView = ({
   <div className="@container">
   <div className="md-card flex flex-col gap-3 rounded-shape-3xl bg-surface-container-low p-4 @2xl:grid @2xl:grid-cols-[14rem_minmax(0,1fr)] @2xl:items-start @2xl:gap-5">
     <div className="flex min-w-0 items-center gap-3 @2xl:flex-wrap">
-      <BridgeAvatar channelId={channelId} bridge={bridge} index={index} />
+      <CoverAvatar
+        name={bridge.name}
+        index={index}
+        path={bridge.cover
+          ? `/api/channels/${encodeURIComponent(channelId)}/bridges/${encodeURIComponent(bridge.id)}/cover?v=${bridge.coverVersion}`
+          : null}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-base font-extrabold" title={bridge.agent}>
           {bridge.name}
@@ -92,28 +98,48 @@ const BridgeView = ({
   );
 };
 
-// Cover fetched with the bearer token and shown through an object URL. The URL is
-// revoked when the cover changes or the bridge goes away. Falls back to a circular initial.
-const BridgeAvatar = ({
-  channelId,
-  bridge,
+// The slave of a direct channel with its profile: cover, name and description. Hidden until it has a name.
+export const DirectSlaveView = ({ channel }: { channel: ChannelState }) => {
+  const link = channel.link;
+  if (!link?.name) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-shape-3xl bg-surface-container-lowest p-3 pr-4">
+      <CoverAvatar
+        name={link.name}
+        index={0}
+        path={link.cover ? `/api/channels/${encodeURIComponent(channel.id)}/slave/cover?v=${link.coverVersion ?? 0}` : null}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-base font-extrabold" title={link.agent}>{link.name}</span>
+        {link.description && (
+          <p className="text-sm break-words whitespace-pre-line text-on-surface-variant">{link.description}</p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Cover fetched with the bearer token from `path` and shown through an object URL. The URL is
+// revoked when the cover changes or the slave goes away. Falls back to a circular initial.
+const CoverAvatar = ({
+  name,
   index,
+  path,
 }: {
-  channelId: string;
-  bridge: BridgeState;
+  name: string;
   index: number;
+  path: string | null;
 }) => {
   const [src, setSrc] = useState<string | null>(null);
   const tone = candyTone(index);
-  const initial = bridge.name.trim().charAt(0).toUpperCase() || "?";
+  const initial = name.trim().charAt(0).toUpperCase() || "?";
 
   useEffect(() => {
     setSrc(null);
-    if (!bridge.cover) return;
+    if (!path) return;
 
     const controller = new AbortController();
     let objectUrl: string | null = null;
-    const path = `/api/channels/${encodeURIComponent(channelId)}/bridges/${encodeURIComponent(bridge.id)}/cover?v=${bridge.coverVersion}`;
 
     getBlob(path, controller.signal)
       .then((blob) => {
@@ -129,7 +155,7 @@ const BridgeAvatar = ({
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [channelId, bridge.id, bridge.cover, bridge.coverVersion]);
+  }, [path]);
 
   return (
     <div className={cx("grid size-12 shrink-0 place-items-center overflow-hidden rounded-full text-[15px] font-extrabold @2xl:aspect-square @2xl:size-auto @2xl:basis-full @2xl:text-5xl", src === null && CANDY_SOLID[tone])}>

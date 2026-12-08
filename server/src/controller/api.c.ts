@@ -3,7 +3,7 @@ import { authorized, UnauthorizedError } from "@misc/auth";
 import { env } from "@misc/env";
 import { version } from "@misc/version";
 import { channels } from "@model/channel.m";
-import { findBridge, getRoom, sendOutput, stopAll } from "@model/hub.m";
+import { findBridge, getRoom, sendOutput, singleLink, stopAll } from "@model/hub.m";
 import { disconnect, kickLink } from "@model/link.m";
 import { closeChannel } from "@model/index-room.m";
 import { parseHubDescription } from "@model/hub-name.m";
@@ -114,6 +114,18 @@ export const api = new Elysia({ prefix: "/api" })
     }
     return new Response(link.cover.bytes, {
       headers: { "content-type": link.cover.type, "cache-control": "no-store" },
+    });
+  })
+  // The slave cover of a direct channel.
+  .get("/channels/:id/slave/cover", ({ params, set }) => {
+    const roomState = getRoom(params.id);
+    const cover = roomState && singleLink(roomState)?.cover;
+    if (!cover) {
+      set.status = 404;
+      return { error: "Cover not found" };
+    }
+    return new Response(cover.bytes, {
+      headers: { "content-type": cover.type, "cache-control": "no-store" },
     });
   })
   .post("/channels/:id/stop", ({ params, set }) => {

@@ -3,8 +3,10 @@ import { COVER_EDGE, PHOTO_EDGE, processImage } from "./image";
 import { LockClient } from "./lock";
 import type { TaskStatus, Wire } from "./protocol";
 
-// Hub mode: the welcome carried a bridge id. Profile (name, cover) is kept in IndexedDB and re-sent on every welcome,
-// because the server gives each link a new bridge id and holds covers and photos in memory only.
+// Profile mode: the welcome carried a private HTTP ID (`bridgeHttp`). Hubs and, on current servers, direct channels
+// require a slave profile (name and cover) before toys are announced. Group features (photos, tasks, locks,
+// punishment) need a hub: the welcome then also carried a bridge id. The profile is kept in IndexedDB and re-sent on
+// every welcome, because the server gives each link a new ID and holds covers and photos in memory only.
 export const NAME_MAX = 32;
 export const parseName = (value: string): string | null => {
   const name = value.trim();
@@ -75,14 +77,21 @@ const vibrate = (pattern: number[]) => {
 };
 
 export class Hub {
-  /** Null on direct channels and while unlinked. */
+  /** This slave's public id; null while unlinked and on older servers' direct channels. */
   bridgeId: string | null = null;
-  /** Private per-connection HTTP capability; never shared with Masters. */
+  /** The one slave of a single channel: a hub limited to one slave, with no group name or description to show. */
+  single = false;
+  /** Private per-connection HTTP capability; never shared with Masters. Null while unlinked and on older servers'
+   * direct channels, which have no slave profile. */
   private bridgeHttp: string | null = null;
   /** Name of the hub channel (set on the server dashboard). Null on direct channels, while unlinked, or from older servers. */
   hubName: string | null = null;
   /** Description of the hub channel (set on the server dashboard). Null like `hubName`; "" when the hub has none. */
   hubDescription: string | null = null;
+  /** The server requires a profile (name and cover) on this link before its toys are announced. */
+  get profileRequired(): boolean {
+    return this.bridgeHttp !== null;
+  }
   name: string | null = null;
   /** This slave's profile description for the masters ("" when none). */
   description = "";
@@ -130,10 +139,11 @@ export class Hub {
     if (this.name !== null) this.send({ type: "profile", name: this.name, description: this.description });
   };
 
-  // Called on every welcome. `bridgeId` is null for a direct channel.
-  welcome = (bridgeId: string | null, hubName: string | null = null, bridgeHttp: string | null = null, hubDescription: string | null = null) => {
+  // Called on every welcome. `bridgeId` is null for a direct channel; `bridgeHttp` is null without a profile.
+  welcome = (bridgeId: string | null, hubName: string | null = null, bridgeHttp: string | null = null, hubDescription: string | null = null, single = false) => {
     this.coverUploaded = false;
     this.bridgeId = bridgeId;
+    this.single = single;
     this.bridgeHttp = bridgeHttp;
     this.hubName = bridgeId === null ? null : hubName;
     this.hubDescription = bridgeId === null ? null : hubDescription;
@@ -145,7 +155,7 @@ export class Hub {
     this.lock.reset();
     this.profileReady = false;
     this.change();
-    if (bridgeId === null) return;
+    if (bridgeHttp === null) return;
     this.sendProfile();
     if (this.cover) void this.uploadCover(this.cover).then(() => this.completeProfile()).catch((error) => this.notify(errorText(error)));
   };
@@ -154,6 +164,7 @@ export class Hub {
   reset = () => {
     this.coverUploaded = false;
     this.bridgeId = null;
+    this.single = false;
     this.bridgeHttp = null;
     this.hubName = null;
     this.hubDescription = null;
@@ -219,7 +230,7 @@ export class Hub {
     if (name === null) return false;
     this.name = name;
     void this.persist();
-    if (this.bridgeId) this.sendProfile();
+    if (this.bridgeHttp) this.sendProfile();
     this.change();
     this.completeProfile();
     return true;
@@ -233,14 +244,14 @@ export class Hub {
     if (description === this.description) return true;
     this.description = description;
     void this.persist();
-    if (this.bridgeId) this.sendProfile();
+    if (this.bridgeHttp) this.sendProfile();
     this.change();
     return true;
   };
 
   private coverUploaded = false;
   private completeProfile = () => {
-    if (!this.bridgeId || !this.name || !this.cover || !this.coverUploaded || this.profileReady) return;
+    if (!this.bridgeHttp || !this.name || !this.cover || !this.coverUploaded || this.profileReady) return;
     this.profileReady = true;
     this.onProfileReady();
     this.change();
@@ -252,7 +263,7 @@ export class Hub {
     this.cover = image;
     await this.persist();
     this.change();
-    if (this.bridgeId) {
+    if (this.bridgeHttp) {
       await this.uploadCover(image);
       this.completeProfile();
     }

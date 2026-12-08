@@ -7,6 +7,8 @@ export const vi: { [K in keyof typeof en]: Message } = {
   joinGroup: "Vào nhóm",
   joining: "Đang vào…",
   leaveGroup: "Rời nhóm",
+  joinChannel: "Vào kênh",
+  leaveChannel: "Rời kênh",
   profileRequired: "Cần tên và ảnh bìa",
   link: "Kết nối",
   "status.unpaired": "chưa ghép nối",

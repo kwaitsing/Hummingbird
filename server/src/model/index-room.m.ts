@@ -1,8 +1,9 @@
 import { env } from "@misc/env";
 import { channels, type Channel, type RoomKind } from "@model/channel.m";
-import { deleteRoom, getRoom, readyBridges, readyControllers, readyLinks } from "@model/hub.m";
+import { deleteRoom, getRoom, readyBridges, readyControllers } from "@model/hub.m";
 import { disconnect } from "@model/link.m";
 import { deleteChannelLocks } from "@model/hub-lock.m";
+import { bridgeViews, channelNameFor } from "@model/hub-view.m";
 
 // Temporary rooms of index channels (docs/INDEX.md). An index is a lobby with one shared key: whoever holds it lists
 // the rooms the index shows and creates new ones, either a hub or a direct channel, listed or private. Rooms live in
@@ -34,7 +35,7 @@ const occupancy = (channel: Channel) => {
   if (!roomState) return { masters: 0, slaves: 0 };
   return {
     masters: readyControllers(roomState).length,
-    slaves: channel.kind === "hub" ? readyBridges(roomState).length : readyLinks(roomState).length,
+    slaves: readyBridges(roomState).length,
   };
 };
 
@@ -42,16 +43,25 @@ const occupancy = (channel: Channel) => {
 export const emptySince = (channel: Channel) =>
   isOccupied(channel.id) ? null : (lastActive.get(channel.id) ?? channel.createdAt);
 
+// The profiles of a room's slaves that masters can see (name and cover set): every announced bridge of a group room,
+// or the slave of a single channel. Cover paths are the masters' own image routes; the listing carries the room keys.
+const slaveProfiles = (channel: Channel) => {
+  const roomState = getRoom(channel.id);
+  return roomState ? bridgeViews(roomState).map(({ name, description, cover }) => ({ name, description, cover })) : [];
+};
+
 // A room as an index shows it. The keys are included: the index key already grants creating rooms with any role.
+// A single channel's name is its slave's profile name ("" while it has none).
 export const roomView = (channel: Channel) => ({
   id: channel.id,
-  name: channel.name,
+  name: channelNameFor(channel),
   description: channel.description,
   kind: channel.kind,
   listed: channel.listed ?? true,
   controllerKey: channel.controllerKey,
   deviceKey: channel.deviceKey,
   ...occupancy(channel),
+  profiles: slaveProfiles(channel),
   createdAt: channel.createdAt,
   emptySince: emptySince(channel),
 });

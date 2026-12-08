@@ -7,7 +7,8 @@ import { CameraView } from "./CameraView";
 import { CoverCropDialog } from "./CoverCropDialog";
 import { useT } from "../i18n";
 
-// Bridge profile (hub only): name, cover and an optional description for the masters. Saved locally and sent to the server on every welcome.
+// Slave profile (hubs and direct channels): name, cover and an optional description for the masters. Saved locally and
+// sent to the server on every welcome.
 // `collapsible` folds it into a summary row (closed by default); the join screen shows it expanded.
 export const ProfileCard = ({ hub, collapsible = false }: { hub: Hub; collapsible?: boolean }) => {
   const t = useT();
@@ -105,7 +106,7 @@ export const ProfileCard = ({ hub, collapsible = false }: { hub: Hub; collapsibl
           value={description}
           onChange={(event) => setDescriptionDraft(event.target.value)}
           onBlur={commitDescription}
-          className="block w-full resize-y rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]"
+          className="block max-h-[50dvh] min-h-32 w-full resize-none appearance-none rounded-shape-xl border-2 [field-sizing:content] border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]"
         />
         <span className={cx("mt-1 block pr-2 text-right font-semibold tabular-nums", descriptionLength > DESCRIPTION_MAX && "text-error")}>
           {`${descriptionLength}/${DESCRIPTION_MAX}`}
@@ -117,7 +118,7 @@ export const ProfileCard = ({ hub, collapsible = false }: { hub: Hub; collapsibl
         if (!hub.setName(draft ?? hub.name ?? "")) toast(t("nameLength"));
         setDraft(null);
         if (hub.cover) void saveCover(hub.cover);
-      }}>{saving ? t("joining") : t("joinGroup")}</Button>}
+      }}>{saving ? t("joining") : t(hub.bridgeId && !hub.single ? "joinGroup" : "joinChannel")}</Button>}
       </div>
     </div>
     </div>

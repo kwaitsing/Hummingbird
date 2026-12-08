@@ -18,6 +18,10 @@ export interface PunishVote {
   voted: string[];
   createdAt: number;
   deadline: number;
+  /** A single channel's yes/no vote on its one slave ("yes" ballots are her count in `counts`). */
+  single: boolean;
+  /** "No" ballots of a yes/no vote. */
+  against: number;
 }
 
 export interface PunishVerdict {
@@ -28,6 +32,8 @@ export interface PunishVerdict {
   counts: Record<string, number>;
   /** True when the winner was drawn at random among tied candidates. */
   tie: boolean;
+  /** A yes/no vote: `bridge` null means the masters spared the slave. */
+  single: boolean;
 }
 
 export type PunishVoteEvent =
@@ -38,7 +44,8 @@ export type PunishVoteEvent =
 
 export interface PunishVoteModel {
   vote: PunishVote | null;
-  /** This master's pick in the current vote, kept locally (the server does not say who picked whom). */
+  /** This master's pick in the current vote, kept locally (the server does not say who picked whom). In a yes/no vote,
+   * the slave's id means "punish" and "" means "spare". */
   mine: string | null;
 }
 
@@ -69,7 +76,9 @@ const parseVote = (value: unknown): PunishVote | null => {
   const deadline = finite(value.deadline);
   if (typeof id !== "string" || typeof by !== "string" || seconds === null || candidates === null || tally === null) return null;
   if (voted === null || createdAt === null || deadline === null) return null;
-  return { id, by, seconds, candidates, counts: tally, voted, createdAt, deadline };
+  const single = value.single === true;
+  const against = finite(value.against) ?? 0;
+  return { id, by, seconds, candidates, counts: tally, voted, createdAt, deadline, single, against };
 };
 
 // Parses one controller-socket frame. Unrelated or malformed frames return null.
@@ -84,7 +93,7 @@ export const parsePunishVoteFrame = (frame: Record<string, unknown>): PunishVote
       const tally = counts(frame.counts);
       const bridge = frame.bridge === null ? null : typeof frame.bridge === "string" ? frame.bridge : undefined;
       if (typeof frame.vote !== "string" || seconds === null || tally === null || bridge === undefined) return null;
-      return { type: "verdict", verdict: { vote: frame.vote, bridge, seconds, counts: tally, tie: frame.tie === true } };
+      return { type: "verdict", verdict: { vote: frame.vote, bridge, seconds, counts: tally, tie: frame.tie === true, single: frame.single === true } };
     }
     case "hub":
     case "direct":
@@ -102,7 +111,8 @@ export const reducePunishVote = (model: PunishVoteModel, event: PunishVoteEvent)
     case "vote": {
       const same = model.vote?.id === event.vote.id;
       // A pick for a candidate that left is void on the server too.
-      const mine = same && model.mine !== null && event.vote.candidates.includes(model.mine) ? model.mine : null;
+      const kept = model.mine !== null && (event.vote.candidates.includes(model.mine) || (event.vote.single && model.mine === ""));
+      const mine = same && kept ? model.mine : null;
       return { vote: event.vote, mine };
     }
     case "verdict":
@@ -115,6 +125,10 @@ export const reducePunishVote = (model: PunishVoteModel, event: PunishVoteEvent)
 /** Records this master's pick (optimistically, before the server echoes the tally). */
 export const pickPunishCandidate = (model: PunishVoteModel, bridge: string): PunishVoteModel =>
   model.vote && model.vote.candidates.includes(bridge) ? { ...model, mine: bridge } : model;
+
+/** Records this master's yes/no ballot in a single channel's vote (optimistically). */
+export const decidePunish = (model: PunishVoteModel, approve: boolean): PunishVoteModel =>
+  model.vote?.single ? { ...model, mine: approve ? (model.vote.candidates[0] ?? null) : "" } : model;
 
 /** Whole seconds, within the server's limits; anything else is null. */
 export const parsePunishSeconds = (text: string): number | null => {

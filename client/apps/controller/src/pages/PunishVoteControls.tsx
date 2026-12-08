@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Button, candyTone, Chip, cx, Icon, NativeDialog, TextField } from "@hummingbird/ui";
 import { useHub, useNow } from "../lib/hub";
 import { usePunishVote } from "../lib/punish-vote";
-import { MAX_PUNISH_VOTE_SECONDS, parsePunishSeconds } from "../lib/punish-vote-state";
+import { MAX_PUNISH_VOTE_SECONDS, parsePunishSeconds, type PunishVote } from "../lib/punish-vote-state";
 import type { HubBridge } from "../lib/hub-state";
 import { BridgeAvatar } from "./HubControls";
 import { formatClock } from "./TaskControls";
 import { useT } from "../i18n";
 
 // Punishment votes (server docs/HUB.md "Punishment vote"): any master starts one from the hub hero; every master
-// picks one slave in the floating banner; the server punishes the slave with the most votes.
+// picks one slave in the floating banner; the server punishes the slave with the most votes. On a single channel it is
+// a yes/no vote on its one slave (started from her page): punished only if more than half of the masters vote yes.
 
 const ACTIONS = "flex flex-col-reverse gap-3 min-[600px]:flex-row min-[600px]:justify-end";
 const ACTION_BUTTON = "max-[599px]:h-14 max-[599px]:w-full";
@@ -27,7 +28,9 @@ export const PunishVoteSheet = ({ bridges, onClose }: { bridges: HubBridge[]; on
   const [secondsText, setSecondsText] = useState("30");
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const seconds = parsePunishSeconds(secondsText);
-  const chosen = bridges.filter((bridge) => picked.has(bridge.id));
+  // A single channel votes on its one slave: nothing to pick.
+  const single = hub?.single ?? false;
+  const chosen = single ? bridges : bridges.filter((bridge) => picked.has(bridge.id));
   const valid = seconds !== null && chosen.length > 0 && punishVote !== null && punishVote.vote === null;
 
   const toggle = (id: string) =>
@@ -39,8 +42,8 @@ export const PunishVoteSheet = ({ bridges, onClose }: { bridges: HubBridge[]; on
 
   const send = () => {
     if (!punishVote || seconds === null || !valid) return;
-    // Always the explicit list: nobody is a candidate unless picked.
-    punishVote.start(seconds, chosen.map((bridge) => bridge.id));
+    // Always the explicit list: nobody is a candidate unless picked. A single channel's server picks its slave.
+    punishVote.start(seconds, single ? null : chosen.map((bridge) => bridge.id));
     onClose();
   };
 
@@ -73,6 +76,9 @@ export const PunishVoteSheet = ({ bridges, onClose }: { bridges: HubBridge[]; on
           />
           {seconds === null && <span className="pl-2 text-sm text-error">{t("punishVote.secondsRange", { max: MAX_PUNISH_VOTE_SECONDS })}</span>}
         </div>
+        {single ? (
+          <p className="text-sm text-on-surface-variant">{t("punishVote.singleHint")}</p>
+        ) : (
         <div role="group" aria-label={t("punishVote.candidates")} className="flex flex-col gap-3">
           <span className="pl-2 text-sm font-bold text-on-surface-variant">{t("punishVote.candidates")}</span>
           <div className="flex flex-wrap gap-2">
@@ -92,6 +98,7 @@ export const PunishVoteSheet = ({ bridges, onClose }: { bridges: HubBridge[]; on
             })}
           </div>
         </div>
+        )}
         {chosen.length === 0 && <p className="text-sm text-on-surface-variant">{t("punishVote.selectHint")}</p>}
         <div className={ACTIONS}>
           <Button variant="text" onClick={onClose} className={ACTION_BUTTON}>
@@ -104,6 +111,34 @@ export const PunishVoteSheet = ({ bridges, onClose }: { bridges: HubBridge[]; on
         </div>
       </form>
     </NativeDialog>
+  );
+};
+
+// A single channel's ballot: punish or spare its one slave, with the live tally. Voting again changes the ballot.
+const SingleBallot = ({ vote, name, mine, onDecide }: {
+  vote: PunishVote;
+  name: string;
+  mine: string | null;
+  onDecide: (approve: boolean) => void;
+}) => {
+  const t = useT();
+  const yes = vote.counts[vote.candidates[0] ?? ""] ?? 0;
+  const punish = mine !== null && mine !== "";
+  const spare = mine === "";
+  return (
+    <>
+      <p className="text-sm font-bold">{t("punishVote.singleQuestion", { name, seconds: vote.seconds })}</p>
+      <p className="text-sm text-on-surface-variant">{t("punishVote.singleHint")}</p>
+      <div role="group" aria-label={t("hub.vote")} className="grid grid-cols-2 gap-2">
+        <Button variant={punish ? "filled" : "tonal"} aria-pressed={punish} onClick={() => onDecide(true)}
+          className={cx(punish && "bg-error text-on-error")}>
+          {t("punishVote.yes")} · {yes}
+        </Button>
+        <Button variant={spare ? "filled" : "tonal"} aria-pressed={spare} onClick={() => onDecide(false)}>
+          {t("punishVote.no")} · {vote.against}
+        </Button>
+      </div>
+    </>
   );
 };
 
@@ -143,18 +178,22 @@ export const PunishVoteBanner = () => {
   return (
     <div
       role="dialog"
-      aria-label={t("punishVote.title")}
+      aria-label={t(vote.single ? "punishVote.start" : "punishVote.title")}
       className="pointer-events-auto mb-4 flex max-h-[60dvh] w-[min(100%-2rem,32rem)] flex-col gap-3 overflow-y-auto rounded-shape-2xl bg-surface-container-highest p-4 text-on-surface shadow-elevation-3 anim-pop"
     >
       <div className="flex items-center gap-2">
         <Icon name="sparkle" className="size-5 text-error" />
-        <span className="flex-1 text-sm font-bold">{t("punishVote.title")}</span>
+        <span className="flex-1 text-sm font-bold">{t(vote.single ? "punishVote.start" : "punishVote.title")}</span>
         <span className="text-sm tabular-nums text-on-surface-variant">{formatClock((vote.deadline - now) / 1000)}</span>
         <button type="button" aria-label={t("punishVote.hide")} onClick={punishVote.hide}
           className="grid size-8 cursor-pointer place-items-center rounded-full text-on-surface-variant hover:bg-on-surface/8">
           <Icon name="close" className="size-5" />
         </button>
       </div>
+      {vote.single ? (
+        <SingleBallot vote={vote} name={candidates[0]?.bridge?.name ?? t("hub.slave")} mine={punishVote.mine} onDecide={punishVote.decide} />
+      ) : (
+      <>
       <p className="text-sm text-on-surface-variant">{t("punishVote.pick", { seconds: vote.seconds })}</p>
       <div role="group" aria-label={t("hub.vote")} className="flex flex-wrap gap-2">
         {candidates.map(({ id, bridge, position }) => {
@@ -175,6 +214,8 @@ export const PunishVoteBanner = () => {
           );
         })}
       </div>
+      </>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-sm text-on-surface-variant">
         <span>{t("punishVote.votedCount", { count: vote.voted.length })}</span>
         {punishVote.mine === null && <Chip tone="sky" small>{t("punishVote.yourTurn")}</Chip>}

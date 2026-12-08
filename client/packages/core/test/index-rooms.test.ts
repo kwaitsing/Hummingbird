@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { parseIndexListing, parseIndexRoom, parseRoomDescription, parseRoomName } from "../src/index-rooms";
+import { parseIndexListing, parseIndexRoom, parseRoomDescription, parseRoomName, roomImageUrl, roomTitle } from "../src/index-rooms";
+import { parsePairingUrl } from "../src/pairing";
 
 const room = {
   id: "r1",
@@ -11,6 +12,7 @@ const room = {
   deviceKey: "b".repeat(32),
   masters: 1,
   slaves: 2,
+  profiles: [{ name: "Alice", description: "Hi", cover: "/control/k/cover/a1b2c3d4?v=1" }],
   createdAt: 1,
   emptySince: null,
 };
@@ -26,6 +28,22 @@ describe("index replies", () => {
     }
     expect(parseIndexListing({ kind: "hub", name: "x", rooms: [] })).toBeNull();
     expect(parseIndexListing({ kind: "index", name: "x", rooms: [{ ...room, deviceKey: 1 }] })).toBeNull();
+  });
+  test("slave profiles: parsed, defaulted for older servers, and malformed ones refused", () => {
+    const { profiles: _, ...old } = room;
+    expect(parseIndexRoom(old)?.profiles).toEqual([]);
+    expect(parseIndexRoom({ ...room, profiles: [{ name: "Bob", cover: "/c" }] })?.profiles).toEqual([{ name: "Bob", description: "", cover: "/c" }]);
+    expect(parseIndexRoom({ ...room, profiles: [{ name: "Bob" }] })).toBeNull();
+    expect(parseIndexRoom({ ...room, profiles: "x" })).toBeNull();
+  });
+  test("a single channel is titled by its slave, and covers resolve on the index's server", () => {
+    const single = parseIndexRoom({ ...room, name: "", kind: "direct" })!;
+    expect(roomTitle(single)).toBe("Alice");
+    expect(roomTitle({ ...single, profiles: [] })).toBeNull();
+    expect(roomTitle(parseIndexRoom(room)!)).toBe("Friday");
+    const parsed = parsePairingUrl(`https://example.com/index/${"c".repeat(32)}`, "index");
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(roomImageUrl(parsed.pairing, "/control/k/slave/cover?v=2")).toBe("https://example.com/control/k/slave/cover?v=2");
   });
   test("older servers without descriptions still parse, as an empty description", () => {
     const { description: _, ...old } = room;

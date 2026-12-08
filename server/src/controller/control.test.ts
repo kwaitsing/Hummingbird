@@ -99,10 +99,22 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
+
+const putCover = (deviceKey: string, bridgeHttp: string, method = "PUT") =>
+  fetch(`${HTTP}/bridge/${deviceKey}/${bridgeHttp}/cover`, {
+    method,
+    headers: { "content-type": "image/png" },
+    body: method === "PUT" ? PNG : undefined,
+  });
+
+// A direct channel's slave needs a name and a cover before its toys are announced, like a hub bridge.
 const linkDevice = async (deviceKey: string) => {
   const device = await Peer.open(`${WS}/device/${deviceKey}`);
   device.send({ type: "hello", v: 1, agent: "test-device" });
-  await device.expect("welcome");
+  const welcome = await device.expect("welcome");
+  device.send({ type: "profile", name: "Solo" });
+  expect((await putCover(deviceKey, String(welcome.bridgeHttp))).status).toBe(200);
   device.send({ type: "device.add", id: "toy", protocol: "custom", name: "Test Toy", features: FEATURES });
   await device.expect("device.added");
   return device;
@@ -180,8 +192,9 @@ describe("Hummingbird controller protocol", () => {
     const device = await linkDevice(String(channel.deviceKey));
     const { controller, welcome } = await helloController(String(channel.controllerKey));
 
-    expect(welcome).toMatchObject({ v: 1, kind: "direct", devices: [{ index: 0, name: "Test Toy", bridge: null }] });
-    expect(welcome.bridges).toBeUndefined();
+    // A single channel is a hub limited to one slave: toys name their bridge, but carry no bridge-name prefix.
+    expect(welcome).toMatchObject({ v: 1, kind: "direct", devices: [{ index: 0, name: "Test Toy" }], bridges: [{ name: "Solo" }] });
+    expect((welcome.devices as Frame[])[0]!.bridge).toBe((welcome.bridges as Frame[])[0]!.id);
     const index = (welcome.devices as { index: number }[])[0]!.index;
 
     controller.send({ type: "output", index, feature: 0, output: "vibrate", value: 12 });
@@ -212,8 +225,9 @@ describe("Hummingbird controller protocol", () => {
       value: [87],
     });
 
+    // Hub features work on a single channel too; an unknown slave id is refused like on a hub.
     controller.send({ type: "photo.request", bridge: "x", seconds: 1 });
-    expect(await controller.expect("error")).toMatchObject({ code: "unsupported", ref: "photo.request" });
+    expect(await controller.expect("error")).toMatchObject({ code: "bad_message", ref: "photo.request" });
 
     // Device changes push a full list.
     device.send({ type: "device.remove", id: "toy" });
@@ -223,6 +237,88 @@ describe("Hummingbird controller protocol", () => {
     controller.close();
     expect(await device.expect("stop")).toEqual({ type: "stop" });
     device.close();
+  });
+
+  test("single channel: a hub limited to one slave, who needs a profile and cover; tasks and photos work", async () => {
+    const channel = await api("POST", "/channels", { name: "solo" });
+    await api("PATCH", `/channels/${channel.id}`, { description: "One on one" });
+    const deviceKey = String(channel.deviceKey);
+    const { controller, welcome } = await helloController(String(channel.controllerKey));
+    // Masters of a single channel see its slave, not a channel name or description.
+    expect(welcome).toMatchObject({ kind: "direct", name: "", bridges: [] });
+    expect(welcome.description).toBeUndefined();
+    await controller.expect("tasks");
+
+    const device = await Peer.open(`${WS}/device/${deviceKey}`);
+    device.send({ type: "hello", v: 1, agent: "test-device" });
+    const deviceWelcome = await device.expect("welcome");
+    expect(deviceWelcome).toMatchObject({ single: true });
+    expect(deviceWelcome.bridge).toMatch(/^[0-9a-f]{8}$/);
+    expect(deviceWelcome.name).toBeUndefined();
+    expect(deviceWelcome.description).toBeUndefined();
+    const bridgeId = String(deviceWelcome.bridge);
+    const secret = String(deviceWelcome.bridgeHttp);
+
+    // No toys before the profile is complete: a name alone is not enough.
+    const add = () => device.send({ type: "device.add", id: "toy", protocol: "custom", name: "Toy", features: FEATURES });
+    add();
+    expect(await device.expect("error")).toMatchObject({ code: "profile_required", ref: "device.add" });
+    device.send({ type: "profile", name: "Alice", description: "Hi" });
+    add();
+    expect(await device.expect("error")).toMatchObject({ code: "profile_required" });
+
+    // The cover completes it: masters get the slave as a bridge, and the toys (no name prefix) are accepted.
+    expect((await putCover(deviceKey, "0".repeat(64))).status).toBe(404);
+    expect((await putCover(deviceKey, secret)).status).toBe(200);
+    const bridge = (await controller.expect("bridge")).bridge as Frame;
+    expect(bridge).toMatchObject({ id: bridgeId, name: "Alice", description: "Hi" });
+    expect((await fetch(`${HTTP}${String(bridge.cover)}`)).status).toBe(200);
+    add();
+    await device.expect("device.added");
+    expect(await controller.expect("devices")).toMatchObject({ devices: [{ name: "Toy", bridge: bridgeId }] });
+
+    // Photo requests and tasks reach the slave.
+    controller.send({ type: "photo.request", bridge: bridgeId, seconds: 1, timeout: 30 });
+    expect(await device.expect("photo.request")).toMatchObject({ type: "photo.request" });
+    controller.send({ type: "task.propose", bridge: bridgeId, text: "Kneel" });
+    expect(await controller.expect("task")).toMatchObject({ task: { bridge: bridgeId, text: "Kneel" } });
+
+    // The dashboard lists the profile with the link; the channel name masters see is the slave's.
+    const state = await api("GET", "/state");
+    const listed = (state.channels as Frame[]).find(entry => entry.id === channel.id)!;
+    expect(listed.link).toMatchObject({ name: "Alice", description: "Hi", cover: true });
+    expect(JSON.stringify(state)).not.toContain(secret);
+    expect((await fetch(`${HTTP}/api/channels/${channel.id}/slave/cover`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
+    expect(await (await fetch(`${HTTP}/control/${channel.controllerKey}/info`)).json()).toEqual({ name: "Alice", kind: "direct" });
+
+    // A second slave replaces the first (close 4000).
+    const replacement = await Peer.open(`${WS}/device/${deviceKey}`);
+    replacement.send({ type: "hello", v: 1, agent: "second" });
+    expect((await device.closed).code).toBe(4000);
+    expect(await controller.expect("bridge.removed")).toEqual({ type: "bridge.removed", id: bridgeId });
+    replacement.close();
+    controller.close();
+  });
+
+  test("output levels are shared with every master, including late joiners", async () => {
+    const channel = await api("POST", "/channels", { name: "levels" });
+    const device = await linkDevice(String(channel.deviceKey));
+    const a = await helloController(String(channel.controllerKey));
+    const b = await helloController(String(channel.controllerKey));
+    expect(a.welcome.levels).toEqual([]);
+    const index = (a.welcome.devices as { index: number }[])[0]!.index;
+
+    a.controller.send({ type: "output", index, feature: 0, output: "vibrate", value: 12 });
+    const level = { type: "level", index, feature: 0, output: "vibrate", value: 12 };
+    expect(await b.controller.expect("level")).toEqual(level);
+    expect(await a.controller.expect("level")).toEqual(level);
+    const late = await helloController(String(channel.controllerKey));
+    expect(late.welcome.levels).toEqual([{ index, feature: 0, output: "vibrate", value: 12 }]);
+
+    // A stop clears the levels for everyone.
+    b.controller.send({ type: "stop" });
+    expect(await a.controller.expect("levels")).toEqual({ type: "levels", levels: [] });
+    for (const peer of [a.controller, b.controller, late.controller, device]) peer.close();
   });
 
   test("handshake is required", async () => {

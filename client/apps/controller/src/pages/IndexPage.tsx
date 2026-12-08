@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { IndexBrowser, pairingOn, shareLink, type IndexRoom } from "@hummingbird/core";
+import { IndexBrowser, pairingOn, roomTitle, shareLink, type IndexRoom } from "@hummingbird/core";
 import { EmptyState } from "@hummingbird/ui";
 import { indexes, indexPairing, touchIndex, type SavedIndex } from "../lib/indexes";
 import { addServer } from "../lib/servers";
@@ -24,7 +24,8 @@ export const IndexPage = () => {
 
   const join = async (room: IndexRoom) => {
     if (!pairing) return;
-    const server = await addServer(shareLink(pairingOn(pairing, "control", room.controllerKey)), room.name);
+    // A single room has no name: it is saved under its slave's name (automatic), or the host label until one is known.
+    const server = await addServer(shareLink(pairingOn(pairing, "control", room.controllerKey)), roomTitle(room) ?? undefined, room.kind === "direct");
     navigate(`/s/${server.id}`, { viewTransition: true });
   };
 

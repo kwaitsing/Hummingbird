@@ -74,6 +74,11 @@ describe("hub messages", () => {
   test("accepts welcome with and without a bridge id", () => {
     for (const m of [{ type: "welcome", v: 1 }, { type: "welcome", v: 1, bridge: "0a1b2c3d", bridgeHttp: "a".repeat(64), config: "5.57" }]) expect(parseLinkMessage(encode(m))).toEqual(m);
   });
+  test("accepts a direct welcome with a private HTTP ID", () => {
+    const m = { type: "welcome", v: 1, bridgeHttp: "a".repeat(64) };
+    expect(parseLinkMessage(encode(m))).toEqual(m);
+    expect(parseLinkMessage(encode({ ...m, bridgeHttp: "short" }))).toBeNull();
+  });
   test("requires a strong private HTTP ID on hub welcomes", () => {
     for (const bridgeHttp of [undefined, null, "", "0a1b2c3d", "g".repeat(64), 123]) {
       expect(parseLinkMessage(encode({ type: "welcome", v: 1, bridge: "0a1b2c3d", bridgeHttp }))).toBeNull();

@@ -31,7 +31,29 @@ interface ServerMessage {
   message?: string;
   code?: string;
   ref?: string;
+  bridgeHttp?: string;
 }
+
+// Masters only see a slave with a name and a cover, so the simulator sets both before announcing its device.
+const PROFILE_NAME = "Simulator";
+// A 1×1 PNG.
+const COVER = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="),
+  c => c.charCodeAt(0),
+);
+
+// PUT /bridge/<deviceKey>/<bridgeHttp>/cover on the server of the device URL.
+const uploadCover = async (bridgeHttp: string) => {
+  const device = new URL(url!);
+  const deviceKey = device.pathname.split("/").filter(Boolean).at(-1);
+  const http = `${device.protocol === "wss:" ? "https:" : "http:"}//${device.host}`;
+  const response = await fetch(`${http}/bridge/${deviceKey}/${bridgeHttp}/cover`, {
+    method: "PUT",
+    headers: { "content-type": "image/png" },
+    body: COVER,
+  });
+  if (!response.ok) throw new Error(`cover upload failed: HTTP ${response.status}`);
+};
 
 const [, , url, protocol = "lovense", identifier = "P"] = process.argv;
 
@@ -59,7 +81,19 @@ const handleMessage = (message: ServerMessage) => {
     case "welcome":
       backoffMs = INITIAL_BACKOFF_MS;
       log("welcome", `protocol v${message.v}, device config ${message.config}`);
-      sendFrame({ type: "device.add", id: DEVICE_ID, protocol, identifier, name: `Sim ${protocol} ${identifier}` });
+      sendFrame({ type: "profile", name: PROFILE_NAME });
+      if (!message.bridgeHttp) {
+        // Older servers have no slave profile on direct channels.
+        sendFrame({ type: "device.add", id: DEVICE_ID, protocol, identifier, name: `Sim ${protocol} ${identifier}` });
+        break;
+      }
+      uploadCover(message.bridgeHttp).then(
+        () => {
+          log("profile", `"${PROFILE_NAME}" with cover`);
+          sendFrame({ type: "device.add", id: DEVICE_ID, protocol, identifier, name: `Sim ${protocol} ${identifier}` });
+        },
+        (error: unknown) => log("error", error instanceof Error ? error.message : String(error)),
+      );
       break;
     case "device.added":
       log("added", `index=${message.index} name="${message.name}" features=${message.features?.length ?? 0}`);

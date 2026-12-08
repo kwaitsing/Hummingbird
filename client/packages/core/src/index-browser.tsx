@@ -4,6 +4,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ExpandableText,
   Icon,
   IconButton,
   NativeDialog,
@@ -23,10 +24,13 @@ import {
   parseRoomName,
   ROOM_DESCRIPTION_MAX,
   ROOM_NAME_MAX,
+  roomImageUrl,
+  roomTitle,
   type IndexListing,
   type IndexRoom,
   type NewRoom,
   type RoomKind,
+  type RoomProfile,
 } from "./index-rooms";
 import { pairingOn, shareLink, type Pairing } from "./pairing";
 import { useT } from "./messages";
@@ -69,9 +73,9 @@ const ShareDialog = ({ index, room, onJoin, onClose }: {
   const t = useT();
   const links = roomLinks(index, room);
   return (
-    <NativeDialog open label={room.name} onDismiss={onClose}>
+    <NativeDialog open label={roomTitle(room) ?? t("indexKindDirect")} onDismiss={onClose}>
       <div className="flex flex-col gap-5">
-        <h2 className="text-2xl font-extrabold break-words">{room.name}</h2>
+        <h2 className="text-2xl font-extrabold break-words">{roomTitle(room) ?? t("indexKindDirect")}</h2>
         <LinkRow label={t("indexMasterLink")} url={links.master} />
         <LinkRow label={t("indexSlaveLink")} url={links.slave} />
         <div className="flex flex-col-reverse gap-3 min-[600px]:flex-row min-[600px]:justify-end">
@@ -94,30 +98,34 @@ const CreateDialog = ({ onCreate, onClose }: { onCreate: (room: NewRoom) => Prom
   const descriptionLength = Array.from(description.trim()).length;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = parseRoomName(name);
+    // Group rooms are named; a single channel has none, its slave's profile stands in.
+    const parsed = kind === "hub" ? parseRoomName(name) : "";
     if (parsed === null) {
       toast(t("indexNameLength", { max: ROOM_NAME_MAX }));
       return;
     }
+    // Group rooms only: a single channel shows its slave's profile instead.
     const text = kind === "hub" ? parseRoomDescription(description) : "";
     if (text === null) {
       toast(t("indexDescriptionLength", { max: ROOM_DESCRIPTION_MAX }));
       return;
     }
     setBusy(true);
-    void onCreate({ name: parsed, kind, private: hidden, ...(text ? { description: text } : {}) }).finally(() => setBusy(false));
+    void onCreate({ kind, private: hidden, ...(parsed ? { name: parsed } : {}), ...(text ? { description: text } : {}) }).finally(() => setBusy(false));
   };
   return (
     <NativeDialog open label={t("indexCreate")} onDismiss={onClose}>
       <form className="flex flex-col gap-5" onSubmit={submit}>
         <h2 className="text-2xl font-extrabold">{t("indexCreate")}</h2>
-        <TextField label={t("indexRoomName")} value={name} maxLength={ROOM_NAME_MAX * 2} autoComplete="off" required autoFocus
-          onChange={(event) => setName(event.target.value)} />
         <div className="flex flex-col gap-2">
           <span className="pl-2 text-sm font-bold text-on-surface-variant">{t("indexKind")}</span>
           <SegmentedButtons label={t("indexKind")} value={kind} onChange={setKind}
             options={[{ value: "hub", label: t("indexKindHub") }, { value: "direct", label: t("indexKindDirect") }]} />
         </div>
+        {kind === "hub" && (
+          <TextField label={t("indexRoomName")} value={name} maxLength={ROOM_NAME_MAX * 2} autoComplete="off" required
+            onChange={(event) => setName(event.target.value)} />
+        )}
         {kind === "hub" && (
           <label className="anim-fade-in block text-sm font-bold text-on-surface-variant">
             <span className="mb-2 block pl-2">{t("indexDescription")}</span>
@@ -127,7 +135,7 @@ const CreateDialog = ({ onCreate, onClose }: { onCreate: (room: NewRoom) => Prom
               maxLength={ROOM_DESCRIPTION_MAX * 2}
               aria-invalid={descriptionLength > ROOM_DESCRIPTION_MAX}
               onChange={(event) => setDescription(event.target.value)}
-              className="block w-full resize-y rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]"
+              className="block max-h-[50dvh] min-h-32 w-full resize-none appearance-none rounded-shape-xl border-2 [field-sizing:content] border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]"
             />
             <span className={cx("mt-1 block pr-2 text-right font-semibold tabular-nums", descriptionLength > ROOM_DESCRIPTION_MAX && "text-error")}>
               {`${descriptionLength}/${ROOM_DESCRIPTION_MAX}`}
@@ -158,25 +166,134 @@ export interface IndexBrowserProps {
   embedded?: boolean;
 }
 
-// One room in the embedded list (outlined row).
-const RoomRow = ({ room, onShare, onJoin }: { room: IndexRoom; onShare: () => void; onJoin: () => void }) => {
+// A slave's cover as a round avatar, falling back to its initial.
+const ProfileAvatar = ({ profile, src, className }: { profile: RoomProfile; src: string; className: string }) => {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={cx("grid shrink-0 place-items-center overflow-hidden rounded-full bg-secondary-container font-extrabold text-on-secondary-container", className)}>
+      {failed ? <span aria-hidden="true">{Array.from(profile.name.trim())[0]?.toLocaleUpperCase() || "?"}</span>
+        : <img src={src} alt="" className="size-full object-cover" onError={() => setFailed(true)} />}
+    </span>
+  );
+};
+
+// Profiles shown per group room before the rest are summed up as "+n".
+const PROFILES_SHOWN = 6;
+
+// The slaves of a group room: avatar, name and (on cards) description of each, then "+n" for the rest.
+const ProfileList = ({ room, index, detailed }: { room: IndexRoom; index: Pairing; detailed: boolean }) => {
+  const t = useT();
+  if (!room.profiles.length) return null;
+  const shown = room.profiles.slice(0, PROFILES_SHOWN);
+  const more = room.profiles.length - shown.length;
+  return (
+    <ul aria-label={t("indexSlaves")} className={detailed ? "flex flex-col gap-2" : "flex flex-wrap gap-1.5"}>
+      {shown.map((profile, position) => (
+        <li key={`${position}:${profile.name}`} title={profile.description || undefined}
+          className={detailed ? "flex min-w-0 items-center gap-3" : "flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-surface-container-highest py-0.5 pr-3 pl-0.5"}>
+          <ProfileAvatar profile={profile} src={roomImageUrl(index, profile.cover)} className={detailed ? "size-10 text-sm" : "size-6 text-xs"} />
+          {detailed ? (
+            <span className="flex min-w-0 flex-col">
+              <strong className="truncate font-extrabold">{profile.name}</strong>
+              {profile.description && <ExpandableText text={profile.description} lines={1} className="text-sm text-on-surface-variant" />}
+            </span>
+          ) : <span className="truncate text-sm font-bold">{profile.name}</span>}
+        </li>
+      ))}
+      {more > 0 && (
+        <li className={cx("self-center text-sm font-bold text-on-surface-variant tabular-nums", detailed && "pl-1")}>{t("indexMoreSlaves", { count: more })}</li>
+      )}
+    </ul>
+  );
+};
+
+// Kind chip and occupancy of a room.
+const RoomMeta = ({ room }: { room: IndexRoom }) => {
   const t = useT();
   return (
-    <li className="md-card flex min-w-0 items-center gap-2 rounded-shape-xl border border-outline-variant py-2 pr-2 pl-4">
-      {/* The name gets the whole first line; the type and occupancy share the second. */}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <strong className="truncate font-extrabold">{room.name}</strong>
-        {room.description && <p className="line-clamp-2 text-sm break-words whitespace-pre-line">{room.description}</p>}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Chip small tone={room.kind === "hub" ? "sky" : "neutral"}>{t(room.kind === "hub" ? "indexKindHub" : "indexKindDirect")}</Chip>
-          <span className="text-sm font-semibold text-on-surface-variant tabular-nums">
-            {t("indexOccupancy", { masters: room.masters, slaves: room.slaves })}
-          </span>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Chip small tone={room.kind === "hub" ? "sky" : "neutral"}>{t(room.kind === "hub" ? "indexKindHub" : "indexKindDirect")}</Chip>
+      <span className="text-sm font-semibold text-on-surface-variant tabular-nums">
+        {t("indexOccupancy", { masters: room.masters, slaves: room.slaves })}
+      </span>
+    </div>
+  );
+};
+
+// One room in the embedded list (outlined row): the room (a single channel: its slave's profile in place of a name) on
+// top, kind, occupancy and actions below, so names keep the full width on phones.
+const RoomRow = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pairing; onShare: () => void; onJoin: () => void }) => {
+  const t = useT();
+  const slave = room.kind === "direct" ? room.profiles[0] : undefined;
+  return (
+    <li className="md-card flex min-w-0 flex-col gap-2 rounded-shape-xl border border-outline-variant p-3">
+      <div className="flex min-w-0 items-center gap-3">
+        {room.kind === "direct" && (slave
+          ? <ProfileAvatar profile={slave} src={roomImageUrl(index, slave.cover)} className="size-12 text-lg" />
+          : <span className="grid size-12 shrink-0 place-items-center rounded-full bg-surface-container-highest text-on-surface-variant"><Icon name="sparkle" className="size-5" /></span>)}
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {room.kind === "direct" ? (
+            slave ? (
+              <>
+                <strong className="truncate font-extrabold">{slave.name}</strong>
+                {slave.description && <ExpandableText text={slave.description} lines={2} className="text-sm" />}
+              </>
+            ) : <strong className="truncate font-extrabold text-on-surface-variant">{t("indexWaitingSlave")}</strong>
+          ) : (
+            <>
+              <strong className="truncate font-extrabold">{room.name}</strong>
+              {room.description && <ExpandableText text={room.description} lines={2} className="text-sm" />}
+              <ProfileList room={room} index={index} detailed={false} />
+            </>
+          )}
         </div>
       </div>
-      <IconButton icon="link" label={t("indexShare")} onClick={onShare} />
-      <Button onClick={onJoin}>{t("indexJoin")}</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1"><RoomMeta room={room} /></div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <IconButton icon="link" label={t("indexShare")} onClick={onShare} />
+          <Button onClick={onJoin}>{t("indexJoin")}</Button>
+        </div>
+      </div>
     </li>
+  );
+};
+
+// One room as a card (Master app). A single channel leads with its slave's cover, name and description.
+const RoomCard = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pairing; onShare: () => void; onJoin: () => void }) => {
+  const t = useT();
+  const slave = room.kind === "direct" ? room.profiles[0] : undefined;
+  return (
+    <Card className="flex flex-col gap-3 p-4 shadow-elevation-1">
+      {room.kind === "direct" ? (
+        <>
+          {/* The slave's whole cover, uncropped, at its own aspect ratio (a placeholder keeps 16:9). */}
+          <div className="w-full overflow-hidden rounded-shape-xl bg-secondary-container text-on-secondary-container">
+            {slave ? <img src={roomImageUrl(index, slave.cover)} alt="" className="block h-auto w-full" />
+              : <div className="grid aspect-[16/9] w-full place-items-center"><Icon name="sparkle" className="size-12" /></div>}
+          </div>
+          <div className="min-w-0">
+            <strong className={cx("block truncate text-lg font-extrabold", !slave && "text-on-surface-variant")}>{slave ? slave.name : t("indexWaitingSlave")}</strong>
+            {slave?.description && <ExpandableText text={slave.description} lines={3} className="text-sm" />}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="min-w-0">
+            <strong className="block truncate text-lg font-extrabold">{room.name}</strong>
+            {room.description && <ExpandableText text={room.description} lines={3} className="text-sm" />}
+          </div>
+          <ProfileList room={room} index={index} detailed />
+        </>
+      )}
+      <RoomMeta room={room} />
+      <div className="mt-auto flex flex-wrap justify-end gap-2">
+        <Button variant="text" onClick={onShare}>
+          <Icon name="link" className="size-5" /> {t("indexShare")}
+        </Button>
+        <Button onClick={onJoin}>{t("indexJoin")}</Button>
+      </div>
+    </Card>
   );
 };
 
@@ -231,7 +348,7 @@ const RoomSearch = ({ query, onChange }: { query: string; onChange: (query: stri
             onChange("");
           }
         }}
-        className="min-w-0 flex-1 bg-transparent text-base font-semibold text-on-surface outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="min-w-0 flex-1 appearance-none bg-transparent text-base font-semibold text-on-surface outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {query && <IconButton icon="close" label={t("indexClearSearch")} onClick={() => onChange("")} />}
     </label>
@@ -297,7 +414,9 @@ export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexB
     </>
   );
   const rooms = listing?.rooms ?? [];
-  const shown = rooms.filter((room) => matchesQuery(query, room.name, room.description));
+  // Searches room names and descriptions and the names and descriptions of their slaves.
+  const shown = rooms.filter((room) =>
+    matchesQuery(query, room.name, room.description, ...room.profiles.flatMap((profile) => [profile.name, profile.description])));
   const filtering = query.trim() !== "";
   const heading = (large: boolean) => (
     <RoomsHeading open={open} onToggle={() => setOpen((value) => !value)} listId={listId}
@@ -333,7 +452,7 @@ export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexB
                 {noMatches}
                 <ul aria-label={t("indexRooms")} className="flex flex-col gap-2">
                   {shown.map((room) => (
-                    <RoomRow key={room.id} room={room} onShare={() => setSharing(room)} onJoin={() => join(room)} />
+                    <RoomRow key={room.id} room={room} index={index} onShare={() => setSharing(room)} onJoin={() => join(room)} />
                   ))}
                 </ul>
               </>
@@ -379,26 +498,9 @@ export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexB
       {rooms.length > 0 && <RoomSearch query={query} onChange={setQuery} />}
       {noMatches}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         {shown.map((room) => (
-          <Card key={room.id} className="flex flex-col gap-3 p-4 shadow-elevation-1">
-            <div className="flex min-w-0 items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <strong className="block truncate text-lg font-extrabold">{room.name}</strong>
-                {room.description && <p className="line-clamp-3 text-sm break-words whitespace-pre-line">{room.description}</p>}
-                <span className="text-sm font-semibold text-on-surface-variant tabular-nums">
-                  {t("indexOccupancy", { masters: room.masters, slaves: room.slaves })}
-                </span>
-              </div>
-              <Chip small tone={room.kind === "hub" ? "sky" : "neutral"}>{t(room.kind === "hub" ? "indexKindHub" : "indexKindDirect")}</Chip>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="text" onClick={() => setSharing(room)}>
-                <Icon name="link" className="size-5" /> {t("indexShare")}
-              </Button>
-              <Button onClick={() => join(room)}>{t("indexJoin")}</Button>
-            </div>
-          </Card>
+          <RoomCard key={room.id} room={room} index={index} onShare={() => setSharing(room)} onJoin={() => join(room)} />
         ))}
       </div>
       </div>

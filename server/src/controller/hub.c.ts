@@ -1,14 +1,16 @@
 import { Elysia } from "urn-development-pack";
 import { channels, type Channel } from "@model/channel.m";
-import { getRoom, findBridge, type BridgeLink, type Room } from "@model/hub.m";
+import { getRoom, findBridge, isBridgeLink, type BridgeLink, type Link, type Room } from "@model/hub.m";
 import { clearBridgeCover, setBridgeCover } from "@model/hub-bridge.m";
 import { ImageUploadError, readImage } from "@model/hub-image.m";
 import { answerable, photoImage, uploadPhoto, type AnswerState } from "@model/hub-photo.m";
 import { slaveLockPhoto, uploadLockPhoto } from "@model/hub-lock.m";
 import { ownTaskPhoto, proofState, submitProof, taskPhoto, type ProofState } from "@model/hub-task.m";
-import { privateBridge } from "@model/bridge-access.m";
+import { privateLink } from "@model/bridge-access.m";
+import { channelNameFor } from "@model/hub-view.m";
 
-// Slave routes require both the hub join key and the owning link's private HTTP ID.
+// Slave routes require both the device key (a hub's join key) and the owning link's private HTTP ID. They serve hubs
+// and single (direct) channels alike: a single channel is a hub limited to one slave.
 // Master routes use the controller key and public IDs. No cookies are involved.
 const corsHeaders = {
   "access-control-allow-origin": "*",
@@ -27,16 +29,16 @@ const imageReply = (bytes: Uint8Array<ArrayBuffer>, type: string) =>
 
 const preflight = () => new Response(null, { status: 204, headers: corsHeaders });
 
-// Bridge routes use the join key, which is the deviceKey of a hub channel.
+// Bridge routes use the device key: a hub's join key, or a single channel's device key.
 const joinChannel = (joinKey: string): Channel | null => {
   const channel = channels.byDeviceKey(joinKey);
-  return channel?.kind === "hub" ? channel : null;
+  return channel?.kind === "hub" || channel?.kind === "direct" ? channel : null;
 };
 
-// Controller image GETs use the controller key, which must belong to a hub.
+// Controller image GETs use the controller key of a hub or single channel.
 const controllerChannel = (controllerKey: string): Channel | null => {
   const channel = channels.byControllerKey(controllerKey);
-  return channel?.kind === "hub" ? channel : null;
+  return channel?.kind === "hub" || channel?.kind === "direct" ? channel : null;
 };
 
 const bridgeIn = (channel: Channel, bridgeId: string): { roomState: Room; link: BridgeLink } | null => {
@@ -45,10 +47,17 @@ const bridgeIn = (channel: Channel, bridgeId: string): { roomState: Room; link: 
   return roomState && link ? { roomState, link } : null;
 };
 
-const privateBridgeIn = (channel: Channel, id: string): { roomState: Room; link: BridgeLink } | null => {
+// Any slave link (hub bridge or direct slave) by its private HTTP ID.
+const privateLinkIn = (channel: Channel, id: string): { roomState: Room; link: Link } | null => {
   const roomState = getRoom(channel.id);
-  const link = roomState ? privateBridge(roomState, id) : undefined;
+  const link = roomState ? privateLink(roomState, id) : undefined;
   return roomState && link ? { roomState, link } : null;
+};
+
+// A hub bridge by its private HTTP ID.
+const privateBridgeIn = (channel: Channel, id: string): { roomState: Room; link: BridgeLink } | null => {
+  const found = privateLinkIn(channel, id);
+  return found && isBridgeLink(found.link) ? { roomState: found.roomState, link: found.link } : null;
 };
 
 const imageFailure = (error: unknown) => {
@@ -60,10 +69,10 @@ const imageFailure = (error: unknown) => {
 const putCover = async (joinKey: string, bridgeId: string, request: Request) => {
   const channel = joinChannel(joinKey);
   if (!channel) return unauthorized();
-  if (!privateBridgeIn(channel, bridgeId)) return notFound("Slave not found");
+  if (!privateLinkIn(channel, bridgeId)) return notFound("Slave not found");
   try {
     const image = await readImage(request);
-    const found = privateBridgeIn(channel, bridgeId);
+    const found = privateLinkIn(channel, bridgeId);
     if (!found) return notFound("Slave not found");
     setBridgeCover(found.roomState, found.link, { bytes: image.bytes, type: image.contentType });
     return reply(200, { ok: true });
@@ -75,7 +84,7 @@ const putCover = async (joinKey: string, bridgeId: string, request: Request) => 
 const deleteCover = (joinKey: string, bridgeId: string) => {
   const channel = joinChannel(joinKey);
   if (!channel) return unauthorized();
-  const found = privateBridgeIn(channel, bridgeId);
+  const found = privateLinkIn(channel, bridgeId);
   if (!found) return notFound("Slave not found");
   clearBridgeCover(found.roomState, found.link);
   return reply(200, { ok: true });
@@ -192,12 +201,12 @@ const getMasterTaskPhoto = (controllerKey: string, taskId: string) => {
   return image ? imageReply(image.bytes, image.type) : notFound();
 };
 
-// Display name for a saved server in the Master app: the channel's dashboard name and kind, for direct channels and
-// hubs alike. The controller key is the credential, as for the controller socket.
+// Display name for a saved server in the Master app, and the channel kind: a hub's dashboard name, or a single
+// channel's slave's profile name ("" while none). The controller key is the credential, as for the controller socket.
 const getControlInfo = (controllerKey: string) => {
   const channel = channels.byControllerKey(controllerKey);
   if (!channel) return unauthorized();
-  return new Response(JSON.stringify({ name: channel.name, kind: channel.kind }), {
+  return new Response(JSON.stringify({ name: channelNameFor(channel), kind: channel.kind }), {
     status: 200,
     headers: { ...corsHeaders, "content-type": "application/json", "cache-control": "no-store" },
   });

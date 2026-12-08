@@ -123,6 +123,7 @@ export const vi: { [K in keyof typeof en]: Message } = {
   "index.unfoldRoom": "Hiện chi tiết của {name}",
   "index.foldRoom": "Ẩn chi tiết của {name}",
   "index.temporary": "Tạm thời",
+  "index.singleChannel": "Kênh đơn",
   "index.private": "Riêng tư",
   "index.empty": "Trống",
 };

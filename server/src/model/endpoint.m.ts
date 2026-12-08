@@ -5,7 +5,6 @@ import { channels } from "@model/channel.m";
 import { configVersion, resolveDevice, type Feature } from "@model/config.m";
 import { outputTypes } from "@schema/api.s";
 import {
-  DIRECT_LINK_KEY,
   deviceFor,
   deviceKeyFor,
   devicesOf,
@@ -18,6 +17,7 @@ import {
   removeDevice,
   room,
   send,
+  singleLink,
   stopAll,
   type Device,
   type Link,
@@ -118,13 +118,15 @@ const handleHandshake = (roomState: Room, link: Link, message: Record<string, un
   link.ready = true;
   link.agent = agent;
   const channel = channels.get(roomState.channelId);
+  // Every slave gets its public `bridge` id and private HTTP ID. A hub's slaves get the hub's name and description; the
+  // slave of a single channel (a hub limited to one slave) gets `single: true` instead, as it has no group to show.
   send(link.socket, {
     type: "welcome",
     v: 1,
     config: configVersion,
-    ...(isBridgeLink(link)
-      ? { bridge: link.bridgeId, bridgeHttp: bridgeHttpId(link), name: channel?.name ?? "", description: channel?.description ?? "" }
-      : {}),
+    bridge: link.bridgeId,
+    bridgeHttp: bridgeHttpId(link),
+    ...(link.single ? { single: true } : { name: channel?.name ?? "", description: channel?.description ?? "" }),
   });
   if (isBridgeLink(link)) {
     greetSlave(roomState, link);
@@ -133,7 +135,8 @@ const handleHandshake = (roomState: Room, link: Link, message: Record<string, un
 };
 
 const handleDeviceAdd = (roomState: Room, link: Link, message: Record<string, unknown>) => {
-  if (isBridgeLink(link) && (!link.profileSet || !link.cover)) {
+  // Hubs and direct channels alike: masters only see toys of a slave with a name and a cover.
+  if (!link.profileSet || !link.cover) {
     sendDeviceError(link.socket, message.type, "profile_required", "Name and cover required");
     return;
   }
@@ -203,12 +206,8 @@ const handleDeviceRemove = (roomState: Room, link: Link, socket: Socket, message
   publishBridge(roomState, link);
 };
 
-// Bridge profile changes are hub-only. A direct link gets a typed error instead.
+// The slave profile (name, optional description) of a hub bridge or a direct channel's slave.
 const handleProfile = (roomState: Room, link: Link, socket: Socket, message: Record<string, unknown>) => {
-  if (!isBridgeLink(link)) {
-    sendDeviceError(socket, message.type, "unsupported", "Profiles need a hub channel");
-    return;
-  }
   const name = parseBridgeName(message.name);
   if (name === null) {
     sendDeviceError(socket, message.type, "bad_message", "Name must be 1–32 characters");
@@ -264,18 +263,18 @@ const handlePhotoReject = (roomState: Room, link: Link, socket: Socket, message:
 export const openDevice = (channel: Channel, socket: Socket) => {
   const roomState = room(channel.id);
   if (channel.kind === "hub") {
-    attachLink(roomState, socket, true);
+    attachLink(roomState, socket, false);
     return;
   }
 
-  // Replace the single direct link. Remove the previous one before attaching the new one, and close its socket last.
-  // Bun can run the close handler synchronously, and it must find the new link attached.
-  const previous = roomState.links.get(DIRECT_LINK_KEY);
+  // A single channel holds one slave: a new connection replaces the previous one. Remove it before attaching the new
+  // one, and close its socket last. Bun can run the close handler synchronously, and it must find the new link attached.
+  const previous = singleLink(roomState);
   if (previous) {
     stopAll(roomState);
     releaseLink(roomState, previous);
   }
-  attachLink(roomState, socket, false);
+  attachLink(roomState, socket, true);
   previous?.socket.close(4000, "replaced");
 };
 

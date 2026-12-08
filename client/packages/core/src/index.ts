@@ -32,10 +32,13 @@ export {
   parseRoomName,
   ROOM_DESCRIPTION_MAX,
   ROOM_NAME_MAX,
+  roomImageUrl,
+  roomTitle,
   type IndexListing,
   type IndexRoom,
   type NewRoom,
   type RoomKind,
+  type RoomProfile,
 } from "./index-rooms";
 export { IndexBrowser, roomLinks, type IndexBrowserProps } from "./index-browser";
 export { copyText } from "./clipboard";

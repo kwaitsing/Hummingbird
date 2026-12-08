@@ -8,6 +8,7 @@ import { invalidateOutputs } from "../lib/channelGate";
 import { resetChannelOutputs } from "../lib/outputStore";
 import { useStateCtx } from "../lib/state";
 import type { BridgeState, ChannelState } from "../lib/types";
+import { channelTitle } from "../lib/channelTitle";
 import { t } from "../i18n";
 
 // Mutations for channels. Each one shows a snackbar and refreshes state afterwards.
@@ -92,7 +93,7 @@ export function useChannelActions() {
 
   const remove = useCallback(
     async (channel: ChannelState) => {
-      const ok = await dialogs.confirm(t("dialog.deleteConfirm", { name: channel.name }), t("common.delete"), true);
+      const ok = await dialogs.confirm(t("dialog.deleteConfirm", { name: channelTitle(channel) }), t("common.delete"), true);
       if (!ok) return;
       await run(() => api.del(`/api/channels/${encodeURIComponent(channel.id)}`), t("toast.deleted"));
     },

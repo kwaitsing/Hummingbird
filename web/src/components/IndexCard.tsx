@@ -15,10 +15,13 @@ import { useT } from "../i18n";
 const RoomsSection = ({ rooms }: { rooms: ChannelState[] }) => {
   const t = useT();
   const [query, setQuery] = useState("");
-  const shown = rooms.filter((room) => matchesQuery(query, room.name, room.description));
+  // Room names and descriptions, and for single rooms (no name) their slave's name and description.
+  const shown = rooms.filter((room) => matchesQuery(query, room.name, room.description, room.link?.name, room.link?.description));
   const filtering = query.trim() !== "";
+  // No overflow clipping on the disclosure: a nested room's overflow menu must be able to extend past it. The summary
+  // rounds its own hover background.
   return (
-    <details className="group overflow-hidden rounded-shape-2xl bg-surface-container">
+    <details className="group rounded-shape-2xl bg-surface-container">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-shape-2xl px-4 font-semibold transition-[background-color,border-radius] duration-200 group-open:rounded-b-none hover:bg-on-surface/8 focus-visible:-outline-offset-4 [&::-webkit-details-marker]:hidden">
         <span className="flex-1">{t("index.rooms")}</span>
         <Chip small tone="neutral">{filtering ? t("index.matches", { shown: shown.length, total: rooms.length }) : rooms.length}</Chip>
@@ -48,7 +51,7 @@ const RoomsSection = ({ rooms }: { rooms: ChannelState[] }) => {
                     setQuery("");
                   }
                 }}
-                className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-on-surface outline-none [&::-webkit-search-cancel-button]:hidden"
+                className="min-w-0 flex-1 appearance-none bg-transparent text-base font-semibold text-on-surface outline-none [&::-webkit-search-cancel-button]:hidden"
               />
               {query && <IconButton icon="close" label={t("index.clearSearch")} onClick={() => setQuery("")} />}
             </label>

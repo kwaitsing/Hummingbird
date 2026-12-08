@@ -132,6 +132,7 @@ export const en = {
   "index.unfoldRoom": "Show details of {name}",
   "index.foldRoom": "Hide details of {name}",
   "index.temporary": "Temporary",
+  "index.singleChannel": "Single channel",
   "index.private": "Private",
   "index.empty": "Empty",
 } as const satisfies Record<string, Message>;

@@ -20,7 +20,7 @@ import androidx.core.app.ServiceCompat;
 
 /**
  * Foreground service that keeps the process (and the WebView's network connections) alive while the screen
- * is off. It owns an ongoing low-importance notification, a partial wake lock and a Wi-Fi lock. It does no
+ * is off. It owns an ongoing low-importance notification, a partial wake lock and Wi-Fi locks. It does no
  * work itself: the bridge logic runs in the WebView. Controlled by {@link KeepAlivePlugin}.
  */
 public class KeepAliveService extends Service {
@@ -43,7 +43,8 @@ public class KeepAliveService extends Service {
     static volatile Runnable stopRequestListener = null;
 
     private PowerManager.WakeLock wakeLock;
-    private WifiManager.WifiLock wifiLock;
+    private WifiManager.WifiLock highPerfLock;
+    private WifiManager.WifiLock lowLatencyLock;
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
@@ -90,17 +91,28 @@ public class KeepAliveService extends Service {
         }
         if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
 
-        if (wifiLock == null) {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm != null) {
-                int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                    : legacyHighPerfMode();
-                wifiLock = wm.createWifiLock(mode, LOCK_TAG);
-                wifiLock.setReferenceCounted(false);
+        // Which Wi-Fi lock still works with the screen off depends on the release:
+        //  - HIGH_PERF keeps Wi-Fi out of power save even with the screen off, but on API 34+ the system
+        //    silently turns it into LOW_LATENCY.
+        //  - LOW_LATENCY (API 29+) only works while the app is in the foreground with the screen on.
+        // So: HIGH_PERF up to API 33 (the only lock that covers screen-off), plus LOW_LATENCY on API 29+ for
+        // the lowest latency while the app is on screen. When both are held, the system applies the stronger
+        // one that is eligible. On API 34+ no lock can keep Wi-Fi out of power save with the screen off. The
+        // partial wake lock keeps the link up anyway (power save only adds beacon-interval latency, far
+        // below the 15 s / 20 s heartbeat in heartbeat.ts).
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm != null) {
+            if (highPerfLock == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                highPerfLock = wm.createWifiLock(legacyHighPerfMode(), LOCK_TAG + ":highperf");
+                highPerfLock.setReferenceCounted(false);
+            }
+            if (lowLatencyLock == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                lowLatencyLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, LOCK_TAG + ":lowlatency");
+                lowLatencyLock.setReferenceCounted(false);
             }
         }
-        if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+        acquire(highPerfLock);
+        acquire(lowLatencyLock);
     }
 
     @SuppressWarnings("deprecation")
@@ -108,10 +120,20 @@ public class KeepAliveService extends Service {
         return WifiManager.WIFI_MODE_FULL_HIGH_PERF;
     }
 
+    private static void acquire(@Nullable WifiManager.WifiLock lock) {
+        if (lock != null && !lock.isHeld()) lock.acquire();
+    }
+
+    private static void release(@Nullable WifiManager.WifiLock lock) {
+        if (lock != null && lock.isHeld()) lock.release();
+    }
+
     private void releaseLocks() {
-        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        release(lowLatencyLock);
+        release(highPerfLock);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        wifiLock = null;
+        lowLatencyLock = null;
+        highPerfLock = null;
         wakeLock = null;
     }
 

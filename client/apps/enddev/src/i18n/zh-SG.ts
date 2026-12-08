@@ -7,6 +7,8 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   joinGroup: "加入群组",
   joining: "加入中…",
   leaveGroup: "离开群组",
+  joinChannel: "加入频道",
+  leaveChannel: "离开频道",
   profileRequired: "需要名称和封面",
   link: "连接",
   "status.unpaired": "未配对",

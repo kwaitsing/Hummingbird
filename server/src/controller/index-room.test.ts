@@ -119,7 +119,8 @@ describe("index channels", () => {
     // The dashboard sees every room under its index, private ones too.
     const { data: state } = await api("GET", "/state");
     const rooms = (state.channels as Frame[]).filter(channel => channel.index === index.id);
-    expect(rooms.map(channel => [channel.name, channel.listed])).toEqual([["Friday", true], ["Private", false]]);
+    // A single channel has no name, even when the request sent one.
+    expect(rooms.map(channel => [channel.name, channel.listed])).toEqual([["Friday", true], ["", false]]);
 
     // Rooms stay while someone is connected, even past the grace period.
     await Bun.sleep(GRACE_MS * 2);
@@ -147,7 +148,7 @@ describe("index channels", () => {
     await createRoom(index.deviceKey, { name: "Plain", kind: "direct" });
     expect((await listRooms(index.deviceKey)).rooms.map(entry => [entry.name, entry.description])).toEqual([
       ["Rules", "Be nice\nAsk first"],
-      ["Plain", ""],
+      ["", ""],
     ]);
     const master = await hello(`/control/${String(room.controllerKey)}`, "master");
     expect(master.welcome.description).toBe("Be nice\nAsk first");
@@ -168,6 +169,61 @@ describe("index channels", () => {
     expect(statuses).toEqual([400, 400, 400, 400]);
     // An empty description is fine for either kind.
     expect((await createRoom(index.deviceKey, { name: "Empty", kind: "direct", description: "   " })).status).toBe(201);
+
+    // A single channel's master gets its slave's profile (none yet); its slave gets the private upload ID.
+    const single = (await (await createRoom(index.deviceKey, { name: "Solo", kind: "direct" })).json()) as Frame;
+    const soloMaster = await hello(`/control/${String(single.controllerKey)}`, "master");
+    expect(soloMaster.welcome).toMatchObject({ kind: "direct", bridges: [] });
+    expect(soloMaster.welcome.description).toBeUndefined();
+    const soloSlave = await hello(`/device/${String(single.deviceKey)}`, "slave");
+    expect(soloSlave.welcome).toMatchObject({ single: true });
+    expect(soloSlave.welcome.bridge).toMatch(/^[0-9a-f]{8}$/);
+    expect(soloSlave.welcome.description).toBeUndefined();
+    expect(soloSlave.welcome.bridgeHttp).toMatch(/^[0-9a-f]{64}$/);
+    soloMaster.ws.close();
+    soloSlave.ws.close();
+  });
+
+  test("the listing shows the profiles of each room's slaves; a single channel is named by its slave", async () => {
+    const { data: index } = await api("POST", "/channels", { name: "Profiles", kind: "index" });
+    const created = await createRoom(index.deviceKey, { kind: "direct" });
+    expect(created.status).toBe(201);
+    const single = (await created.json()) as Frame;
+    expect(single).toMatchObject({ name: "", profiles: [] });
+    const group = (await (await createRoom(index.deviceKey, { name: "Group", kind: "hub" })).json()) as Frame;
+
+    // Each slave sets a name and a cover; only then does its profile appear.
+    const join = async (deviceKey: unknown, name: string, description: string) => {
+      const slave = await hello(`/device/${String(deviceKey)}`, "slave");
+      slave.ws.send(JSON.stringify({ type: "profile", name, description }));
+      const cover = await fetch(`${HTTP}/bridge/${String(deviceKey)}/${String(slave.welcome.bridgeHttp)}/cover`, {
+        method: "PUT",
+        headers: { "content-type": "image/png" },
+        body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]),
+      });
+      expect(cover.status).toBe(200);
+      return slave;
+    };
+    const alice = await join(single.deviceKey, "Alice", "Hi");
+    const bob = await join(group.deviceKey, "Bob", "");
+    const half = await hello(`/device/${String(group.deviceKey)}`, "no profile");
+
+    const rooms = (await listRooms(index.deviceKey)).rooms;
+    const [listedSingle, listedGroup] = rooms;
+    expect(listedSingle).toMatchObject({ name: "Alice", slaves: 1, profiles: [{ name: "Alice", description: "Hi" }] });
+    // The masters see the same name in the welcome and the info route.
+    const master = await hello(`/control/${String(single.controllerKey)}`, "master");
+    expect(master.welcome.name).toBe("Alice");
+    master.ws.close();
+    expect(await (await fetch(`${HTTP}/control/${String(single.controllerKey)}/info`)).json()).toEqual({ name: "Alice", kind: "direct" });
+    const cover = String((listedSingle!.profiles as Frame[])[0]!.cover);
+    expect(cover).toStartWith(`/control/${String(single.controllerKey)}/cover/`);
+    expect((await fetch(`${HTTP}${cover}`)).status).toBe(200);
+    expect(listedGroup).toMatchObject({ name: "Group", slaves: 2, profiles: [{ name: "Bob", description: "" }] });
+    expect(listedGroup!.profiles).toHaveLength(1);
+    expect((await fetch(`${HTTP}${String((listedGroup!.profiles as Frame[])[0]!.cover)}`)).status).toBe(200);
+
+    for (const peer of [alice, bob, half]) peer.ws.close();
   });
 
   test("bad room requests are refused", async () => {
@@ -194,7 +250,7 @@ describe("index channels", () => {
     const b = (await (await createRoom(index.deviceKey, { name: "B", kind: "hub" })).json()) as Frame;
 
     expect((await api("DELETE", `/channels/${String(b.id)}`)).status).toBe(200);
-    expect((await listRooms(index.deviceKey)).rooms.map(room => room.name)).toEqual(["A"]);
+    expect((await listRooms(index.deviceKey)).rooms.map(room => room.id)).toEqual([a.id]);
 
     const master = await hello(`/control/${String(a.controllerKey)}`, "master");
     const code = closed(master.ws);

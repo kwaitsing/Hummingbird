@@ -24,9 +24,10 @@ const newBridgeId = (roomState: Room) => {
   return id;
 };
 
-// Attaches a new link to the room. A hub link gets a fresh bridge id and a punishment; a direct link has neither.
-export const attachLink = (roomState: Room, socket: Socket, isHub: boolean) => {
-  const bridgeId = isHub ? newBridgeId(roomState) : null;
+// Attaches a new link to the room with a fresh bridge id and a punishment. `single`: the one slave of a single (direct)
+// channel, which is a hub limited to one slave.
+export const attachLink = (roomState: Room, socket: Socket, single: boolean) => {
+  const bridgeId = newBridgeId(roomState);
   const link: Link = {
     socket,
     agent: "",
@@ -34,7 +35,8 @@ export const attachLink = (roomState: Room, socket: Socket, isHub: boolean) => {
     ready: false,
     timer: undefined,
     bridgeId,
-    name: bridgeId === null ? "" : `Slave ${bridgeId}`,
+    single,
+    name: `Slave ${bridgeId}`,
     description: "",
     profileSet: false,
     cover: null,

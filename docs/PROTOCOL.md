@@ -51,9 +51,10 @@ Every frame is one JSON object with a `type` field, as on the device side. Devic
   "controller": "<controllerId>",   // this connection's id; hub photo frames refer to it
   "config": "5.57",                 // device config version
   "devices": [Device, ...],
-  "name": "Friday group",           // the channel name set on the dashboard (direct and hub; older servers: hub only)
+  "levels": [Level, ...],           // current output levels (see "Levels")
+  "name": "Friday group",           // a hub's dashboard name; a direct channel's slave's profile name ("" while none)
   "description": "House rules…",    // hub only: the hub description set on the dashboard ("" when none)
-  "bridges": [Bridge, ...]          // hub only, see HUB.md
+  "bridges": [Bridge, ...]          // the slaves with a complete profile (see HUB.md); at most one on a direct channel
 }
 
 Device = {
@@ -88,6 +89,21 @@ Device = {
 
 When the last controller disconnects, all outputs on the channel are stopped.
 
+### Levels
+
+Every master sees the same output levels, whoever set them. The server keeps the last value of each output and shares it:
+
+```jsonc
+// server → every controller (the sender too), after each accepted output
+{ "type": "level", "index": 0, "feature": 0, "output": "vibrate", "value": 12 }
+// server → every controller after a stop: the complete set, outputs missing from it are off
+{ "type": "levels", "levels": [Level, ...] }
+
+Level = { "index": 0, "feature": 0, "output": "vibrate", "value": 12 }
+```
+
+The welcome carries the current set (`levels`). Levels are dropped with their device. Outputs ignored during a punishment do not change them. The Master app moves its sliders to these values without sending them back; an output the master is changing itself (dragging, or a pattern playing) keeps its local value for a moment.
+
 ### Input
 
 ```jsonc
@@ -111,9 +127,18 @@ The input must list `Read` (for reads) or `Subscribe` (for subscriptions) in its
 { "type": "scan.finished" }   // server → controller, when an end device reports it (or at once with no device link)
 ```
 
+### Direct channel
+
+A **direct** (single) channel is a hub limited to one slave. Everything in "Hub" below applies to it (bridge profile and cover, photo requests, tasks, votes, punishments, chastity lock), with these differences:
+
+- one slave: a new device connection replaces the previous one (close `4000`);
+- toy names carry no `<bridge name> · ` prefix, and device indexes stay stable across the slave's reconnects;
+- no channel name or description: the welcome has no `description` and no `hub.name` frames follow; `name` is the slave's profile name (`""` while none), which the Master app uses for the saved server and follows through `bridge` frames;
+- the slave's welcome has `"single": true` instead of the hub's `name` and `description`.
+
 ### Hub
 
-On a hub channel the same socket carries bridge profiles, photo requests, tasks, votes, punishments and chastity locks: `photo.request`, `task.propose`, `vote`, `lock.vote`, `lock.config`, `punish.vote.start` and `punish.vote` from the controller (masters vote on lock openings and extensions and set the countdown visibility and early-open permission with `lock.config`; the slave sets the lock time), and `hub.name`, `punish.vote` / `punish.verdict` (punishment vote on which slave is punished; `punish.vote` also follows the welcome while one runs), `bridge` (including its `lock` and `openRequests`), `bridge.removed`, `photo.*`, `vote`, `verdict`, `punish`, `punish.end`, `tasks` (right after the welcome), `task` (from the proof upload on it carries the photo path in `photo` and the review tally in `review`), `task.removed` and `lock.verdict` from the server. See [HUB.md](HUB.md). `vote` on a task id votes on its proposal (majority) or, while `status` is `"review"`, on its proof photo (veto: any reject fails the task and punishes the slave). Photo verdicts also use the veto rule, and every yes/no vote resolves early once settled (HUB.md "Early resolution"). On a direct channel `photo.request`, `task.propose`, `vote`, `lock.*` and `punish.vote*` get an `error` with `code: "unsupported"`.
+On a hub channel the same socket carries bridge profiles, photo requests, tasks, votes, punishments and chastity locks: `photo.request`, `task.propose`, `vote`, `lock.vote`, `lock.config`, `punish.vote.start` and `punish.vote` from the controller (masters vote on lock openings and extensions and set the countdown visibility and early-open permission with `lock.config`; the slave sets the lock time), and `hub.name`, `punish.vote` / `punish.verdict` (punishment vote on which slave is punished; `punish.vote` also follows the welcome while one runs), `bridge` (including its `lock` and `openRequests`), `bridge.removed`, `photo.*`, `vote`, `verdict`, `punish`, `punish.end`, `tasks` (right after the welcome), `task` (from the proof upload on it carries the photo path in `photo` and the review tally in `review`), `task.removed` and `lock.verdict` from the server. See [HUB.md](HUB.md). `vote` on a task id votes on its proposal (majority) or, while `status` is `"review"`, on its proof photo (veto: any reject fails the task and punishes the slave). Photo verdicts also use the veto rule, and every yes/no vote resolves early once settled (HUB.md "Early resolution"). Direct channels accept all of them too (see "Direct channel").
 
 ### Misc
 
@@ -123,7 +148,7 @@ On a hub channel the same socket carries bridge profiles, photo requests, tasks,
 { "type": "error", "code": "bad_message", "message": "...", "ref": "<offending type>", "req": 7 }   // req only when the request had one
 ```
 
-Error codes: `bad_message` (malformed or out of range), `not_found` (no such device, feature, output or input), `unavailable` (the device's link is not connected), `unsupported` (hub-only message on a direct channel).
+Error codes: `bad_message` (malformed or out of range), `not_found` (no such device, feature, output or input), `unavailable` (the device's link is not connected), `unsupported` (a message the channel does not support).
 
 Close codes: `4001` handshake timeout, `4002` channel deleted or key rotated, `4003` protocol error. The server closes idle sockets after 120 s, so controllers should ping (the app pings every 25 s).
 
@@ -135,10 +160,28 @@ Every frame is one JSON object with a `type` field. The end device is responsibl
 
 ```jsonc
 // device → server (must be first frame, within 10 s, else close 4001)
-{ "type": "hello", "v": 1, "agent": "MyBridge/1.0 Android", "slave": "<32 hex>" }   // slave: optional, hub only (chastity lock identity, HUB.md)
+{ "type": "hello", "v": 1, "agent": "MyBridge/1.0 Android", "slave": "<32 hex>" }   // slave: optional (chastity lock identity, HUB.md)
 // server → device
-{ "type": "welcome", "v": 1, "config": "5.57" }
+{
+  "type": "welcome", "v": 1, "config": "5.57",
+  "bridgeHttp": "<64 hex>",          // private per-link HTTP ID for the cover upload (and, on a hub, photos, tasks, locks)
+  "bridge": "<8 hex>",               // the slave's public id (hub and direct)
+  "name": "Friday group",            // hub only: the hub name set on the dashboard
+  "description": "House rules…",     // hub only: the hub description ("" when none)
+  "single": true                     // direct only: the one slave of a single channel (no group name)
+}
 ```
+
+### Slave profile
+
+Direct and hub links alike must set a profile before `device.add` is accepted; until then it gets `error` with `code: "profile_required"`. Older servers sent a bare welcome on direct channels and needed no profile there; a link can tell by the missing `bridgeHttp`.
+
+```jsonc
+// device → server: name 1–32 characters; description optional (0–200 code points, omitted keeps the current one, "" clears it)
+{ "type": "profile", "name": "Alice", "description": "Likes tasks" }
+```
+
+The cover is uploaded over HTTP with the private ID: `PUT /bridge/<deviceKey>/<bridgeHttp>/cover` (JPEG/PNG/WebP, at most 1 MiB; 415/413 otherwise; 404 for an unknown ID), `DELETE` on the same path removes it. The profile lives in memory with the link: a new link (reconnect, replacement) starts without one, so the Slave app re-sends both on every welcome. On a hub, the hub's name and description arrive again as `{ "type": "hub.name", "name": "…", "description": "…" }` after each dashboard change; a direct channel gets no such frame.
 
 ### Devices
 
@@ -234,6 +277,6 @@ Close codes: `4000` replaced, `4001` handshake timeout, `4002` channel deleted o
 
 ## Hub additions
 
-A **hub** channel (`kind: "hub"`) takes many end-device links, called bridges. Its `deviceKey` is the join key shared by all of them. `welcome` then carries `"bridge": "<id>"` and the hub's `"name"` and `"description"`, a `hub.name` frame (with `name` and `description`) follows each dashboard change to either, voted tasks arrive as `task` frames, chastity lock state arrives as `lock`/`lock.verdict`/`lock.unlocked`, and `profile`/`photo.reject`/`task.ack`/`lock.add`/`lock.remove`/`lock.open`/`lock.settings` are accepted (`lock.settings` carries only `duration`/`extend`; `lock.open` is refused while the masters turn `earlyOpen` off). On a direct channel they get an `error` with `code: "unsupported"`. A task is finished only by uploading a proof photo (`PUT /bridge/<joinKey>/<bridgeId>/task/<taskId>`, see HUB.md "Tasks"), which the masters then review (task `status` `review` → `done` or `failed`); a `task.done` frame gets an `error`. Controllers on a hub use the same controller socket for bridge profiles, covers, photo requests, tasks, votes and punishment. The full specification is in [HUB.md](HUB.md). Device indexes on a hub are unique across all bridges.
+A **hub** channel (`kind: "hub"`) takes many end-device links, called bridges. Its `deviceKey` is the join key shared by all of them. `welcome` then carries `"bridge": "<id>"` and the hub's `"name"` and `"description"`, a `hub.name` frame (with `name` and `description`) follows each dashboard change to either, voted tasks arrive as `task` frames, chastity lock state arrives as `lock`/`lock.verdict`/`lock.unlocked`, and `photo.reject`/`task.ack`/`lock.add`/`lock.remove`/`lock.open`/`lock.settings` are accepted (`lock.settings` carries only `duration`/`extend`; `lock.open` is refused while the masters turn `earlyOpen` off). A direct channel accepts the same (it is a hub limited to one slave; see "Direct channel"). A task is finished only by uploading a proof photo (`PUT /bridge/<joinKey>/<bridgeId>/task/<taskId>`, see HUB.md "Tasks"), which the masters then review (task `status` `review` → `done` or `failed`); a `task.done` frame gets an `error`. Controllers on a hub use the same controller socket for bridge profiles, covers, photo requests, tasks, votes and punishment. The full specification is in [HUB.md](HUB.md). Device indexes on a hub are unique across all bridges.
 
 Limits: a hub accepts any number of bridges and controllers. A hub device link follows the same limits as a direct one (32 devices, 64 features per device).

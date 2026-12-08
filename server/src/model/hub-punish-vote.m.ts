@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { isInteger } from "@misc/guards";
+import { channels } from "@model/channel.m";
 import {
   broadcastControllers,
   findBridge,
@@ -17,6 +18,8 @@ import { startPunishment } from "@model/hub-punish.m";
 // master picks one slave; the slave with the most votes is punished through the normal punishment start (which also
 // starts the chastity-lock extension vote). Ties are broken at random among the tied; no votes punishes nobody.
 // Only masters see the vote; the slave only gets the usual `punish` frame. Wire format in docs/HUB.md.
+// A single (direct) channel has one slave, so its vote is yes/no instead: each master votes to punish or spare her,
+// and she is punished only if more than half of the connected masters vote yes. It closes early once that is settled.
 
 export const PUNISH_VOTE_WINDOW_MS = 30_000;
 export const MIN_PUNISH_VOTE_SECONDS = 1;
@@ -34,11 +37,24 @@ export const punishVoteView = (vote: PunishVote) => ({
   seconds: vote.seconds,
   candidates: vote.candidates,
   counts: tallyChoices(vote.choices, vote.candidates),
+  // Yes/no votes (single channels): the "no" ballots; the "yes" ones are the candidate's count.
+  single: vote.single,
+  against: againstCount(vote),
   // Controller ids that have voted (not what they chose).
   voted: [...vote.choices.keys()],
   createdAt: vote.createdAt,
   deadline: vote.deadline,
 });
+
+const againstCount = (vote: PunishVote) => [...vote.choices.values()].filter(choice => choice === "").length;
+
+// Yes/no votes: punished when "yes" ballots are more than half of the connected masters (at least one master counts).
+const singleOutcome = (roomState: Room, vote: PunishVote) => {
+  const masters = Math.max(1, readyControllers(roomState).length);
+  const yes = tallyChoices(vote.choices, vote.candidates)[vote.candidates[0] ?? ""] ?? 0;
+  const no = againstCount(vote);
+  return { yes, no, punished: yes * 2 > masters, settled: yes * 2 > masters || (masters - no) * 2 <= masters };
+};
 
 const publish = (roomState: Room, vote: PunishVote) => {
   broadcastControllers(roomState, { type: "punish.vote", vote: punishVoteView(vote) });
@@ -49,7 +65,9 @@ const finish = (roomState: Room, vote: PunishVote) => {
   clearTimeout(vote.timer);
   roomState.punishVote = null;
   const counts = tallyChoices(vote.choices, vote.candidates);
-  const { winner, tied } = pluralityWinner(counts);
+  const { winner, tied } = vote.single
+    ? { winner: singleOutcome(roomState, vote).punished ? (vote.candidates[0] ?? null) : null, tied: [] as string[] }
+    : pluralityWinner(counts);
   const link = winner === null ? undefined : findBridge(roomState, winner);
   const bridge = link?.ready ? winner : null;
   broadcastControllers(roomState, {
@@ -59,6 +77,8 @@ const finish = (roomState: Room, vote: PunishVote) => {
     seconds: vote.seconds,
     counts,
     tie: bridge !== null && tied.length > 1,
+    single: vote.single,
+    against: againstCount(vote),
   });
   if (link && bridge !== null) startPunishment(roomState, link, vote.seconds);
 };
@@ -67,7 +87,8 @@ const closeIfEveryoneVoted = (roomState: Room) => {
   const vote = roomState.punishVote;
   if (!vote) return;
   const voters = readyControllers(roomState);
-  if (voters.length > 0 && voters.every(controller => vote.choices.has(controller.id))) finish(roomState, vote);
+  const everyone = voters.length > 0 && voters.every(controller => vote.choices.has(controller.id));
+  if (everyone || (vote.single && voters.length > 0 && singleOutcome(roomState, vote).settled)) finish(roomState, vote);
 };
 
 const parseCandidates = (roomState: Room, value: unknown): string[] => {
@@ -90,7 +111,9 @@ const startVote = (roomState: Room, controller: Controller, message: Record<stri
     throw new Error(`seconds must be an integer from ${MIN_PUNISH_VOTE_SECONDS} to ${MAX_PUNISH_VOTE_SECONDS}`);
   }
   if (roomState.punishVote) throw new Error("A punishment vote is already running");
-  const candidates = parseCandidates(roomState, message.candidates);
+  // A single channel votes on its one slave; `candidates` does not apply.
+  const single = channels.get(roomState.channelId)?.kind === "direct";
+  const candidates = parseCandidates(roomState, single ? undefined : message.candidates);
   const now = Date.now();
   const vote: PunishVote = {
     id: newVoteId(),
@@ -98,6 +121,7 @@ const startVote = (roomState: Room, controller: Controller, message: Record<stri
     seconds,
     candidates,
     choices: new Map(),
+    single,
     createdAt: now,
     deadline: now + PUNISH_VOTE_WINDOW_MS,
   };
@@ -108,13 +132,18 @@ const startVote = (roomState: Room, controller: Controller, message: Record<stri
 
 const castChoice = (roomState: Room, controller: Controller, message: Record<string, unknown>) => {
   const vote = roomState.punishVote;
-  if (typeof message.vote !== "string" || typeof message.bridge !== "string") {
-    throw new Error("vote and bridge must be strings");
-  }
+  if (typeof message.vote !== "string") throw new Error("vote must be a string");
   if (!vote || vote.id !== message.vote) throw new Error("No open punishment vote");
   if (Date.now() >= vote.deadline) throw new Error("Voting has closed");
-  if (!vote.candidates.includes(message.bridge)) throw new Error("Not a candidate");
-  vote.choices.set(controller.id, message.bridge);
+  if (vote.single) {
+    // Yes/no: `approve` true punishes, false spares.
+    if (typeof message.approve !== "boolean") throw new Error("approve must be a boolean");
+    vote.choices.set(controller.id, message.approve ? vote.candidates[0]! : "");
+  } else {
+    if (typeof message.bridge !== "string") throw new Error("bridge must be a string");
+    if (!vote.candidates.includes(message.bridge)) throw new Error("Not a candidate");
+    vote.choices.set(controller.id, message.bridge);
+  }
   publish(roomState, vote);
   closeIfEveryoneVoted(roomState);
 };

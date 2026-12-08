@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
-import { BridgesSection } from "./Bridges";
+import { BridgesSection, DirectSlaveView } from "./Bridges";
 import { Button } from "./Button";
 import { Chip } from "./Chip";
 import { DeviceView } from "./Device";
@@ -9,6 +9,7 @@ import { IconButton, iconButtonClass } from "./IconButton";
 import { QrDialog } from "./QrDialog";
 import { useChannelActions } from "../hooks/useChannelActions";
 import { buildUrl, maskSecret } from "../lib/urls";
+import { channelTitle } from "../lib/channelTitle";
 import { cx } from "../lib/cx";
 import { useStateCtx } from "../lib/state";
 import type { ChannelState } from "../lib/types";
@@ -90,7 +91,7 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
             type="button"
             aria-expanded={unfolded}
             aria-controls={bodyId}
-            aria-label={t(unfolded ? "index.foldRoom" : "index.unfoldRoom", { name: channel.name })}
+            aria-label={t(unfolded ? "index.foldRoom" : "index.unfoldRoom", { name: channelTitle(channel) })}
             onClick={() => setUnfolded((open) => !open)}
             className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-on-surface-variant hover:bg-on-surface/8"
           >
@@ -101,10 +102,10 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
         )}
         <h2 className={cx("min-w-0 flex-1 truncate leading-tight font-extrabold", nested ? "text-xl" : "pl-2 text-2xl")}>
           {detail ? (
-            channel.name
+            channelTitle(channel)
           ) : (
             <Link viewTransition to={`/channels/${encodeURIComponent(channel.id)}`} className="rounded-shape-xs hover:underline">
-              {channel.name}
+              {channelTitle(channel)}
             </Link>
           )}
         </h2>
@@ -126,9 +127,12 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
               role="menu"
               className="anim-pop absolute top-full right-0 z-30 mt-1 flex min-w-64 flex-col gap-1 rounded-shape-2xl bg-surface-container-highest p-2 shadow-elevation-3"
             >
-              <MenuItem icon="edit" onClick={pick(() => void actions.rename(channel))}>
-                {t("channel.rename")}
-              </MenuItem>
+              {/* A single room of an index has no name to edit: the index shows its slave's profile. */}
+              {!(channel.index !== undefined && !hub) && (
+                <MenuItem icon="edit" onClick={pick(() => void actions.rename(channel))}>
+                  {t("channel.rename")}
+                </MenuItem>
+              )}
               {hub && (
                 <MenuItem icon="edit" onClick={pick(() => void actions.describe(channel))}>
                   {t("channel.editDescription")}
@@ -233,6 +237,8 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
             ))}
           </ul>
         )}
+
+        {!hub && <DirectSlaveView channel={channel} />}
 
         {hub ? (
           <BridgesSection channel={channel} onKick={(bridge) => void actions.kick(channel, bridge)} />

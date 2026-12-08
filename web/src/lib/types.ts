@@ -65,8 +65,19 @@ export interface BridgeState {
   devices: DeviceState[];
 }
 
+// The slave link of a direct channel and its profile. Older servers send only agent and connectedAt.
+export interface DirectLink {
+  agent: string;
+  connectedAt: number;
+  // "" until the slave has set its profile.
+  name?: string;
+  description?: string;
+  cover?: boolean;
+  coverVersion?: number;
+}
+
 export interface ChannelState extends Channel {
-  link: null | { agent: string; connectedAt: number };
+  link: null | DirectLink;
   controllers: ControllerInfo[];
   devices: DeviceState[];
   // Hubs only. Direct channels always have an empty list.

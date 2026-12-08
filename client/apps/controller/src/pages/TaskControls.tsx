@@ -114,7 +114,7 @@ export const TaskProposeSheet = ({ bridge, onClose }: { bridge: HubBridge; onClo
             maxLength={MAX_TASK_TEXT_LENGTH * 2}
             aria-invalid={length > MAX_TASK_TEXT_LENGTH}
             onChange={(event) => setText(event.target.value)}
-            className="w-full resize-y rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary"
+            className="block max-h-[50dvh] min-h-32 w-full resize-none appearance-none rounded-shape-xl border-2 [field-sizing:content] border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary"
           />
           <span className={cx("mt-1 block pr-2 text-right tabular-nums", length > MAX_TASK_TEXT_LENGTH && "text-error")}>
             {`${length}/${MAX_TASK_TEXT_LENGTH}`}

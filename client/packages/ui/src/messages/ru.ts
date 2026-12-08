@@ -7,4 +7,6 @@ export const ru: { [K in keyof typeof en]: Message } = {
   name: "Имя",
   server: "сервер",
   client: "клиент",
+  showMore: "Ещё",
+  showLess: "Свернуть",
 };

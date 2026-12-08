@@ -81,7 +81,12 @@ export const parseLinkMessage = (raw: unknown): Wire | null => {
       if (m.v !== 1) return null;
       // `bridge` is present only on hub channels.
       if (m.bridge !== undefined && (typeof m.bridge !== "string" || !BRIDGE_ID.test(m.bridge))) return null;
-      if (m.bridge !== undefined && (typeof m.bridgeHttp !== "string" || !/^[0-9a-f]{64}$/.test(m.bridgeHttp))) return null;
+      // `bridgeHttp` (the private cover upload ID) comes with every hub welcome, and with direct welcomes from servers
+      // that require a slave profile there too.
+      if (m.bridge !== undefined && m.bridgeHttp === undefined) return null;
+      if (m.bridgeHttp !== undefined && (typeof m.bridgeHttp !== "string" || !/^[0-9a-f]{64}$/.test(m.bridgeHttp))) return null;
+      // `single`: the one slave of a single channel (a hub limited to one slave), which has no group name.
+      if (m.single !== undefined && typeof m.single !== "boolean") return null;
       // `name` (the hub name) comes with `bridge`; older servers omit it.
       if (m.name !== undefined && typeof m.name !== "string") return null;
       // `description` (the hub description, may be "") also comes with `bridge`; older servers omit it.

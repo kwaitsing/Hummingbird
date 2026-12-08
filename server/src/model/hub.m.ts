@@ -5,8 +5,6 @@ import type { Punishment } from "@model/punishment.m";
 export type Socket = { send(data: string): unknown; close(code?: number, reason?: string): unknown };
 export type TimerHandle = ReturnType<typeof setTimeout>;
 
-// Direct channels have exactly one link, stored under this key. Hub links are keyed by bridgeId.
-export const DIRECT_LINK_KEY = "";
 export const READ_TIMEOUT_MS = 5000;
 
 export interface Cover {
@@ -76,8 +74,10 @@ export interface PunishVote {
   seconds: number;
   // Bridge ids that can be voted for; a candidate that disconnects is dropped.
   candidates: string[];
-  // Controller id → chosen bridge id. Re-voting replaces the ballot.
+  // Controller id → chosen bridge id. Re-voting replaces the ballot. In a yes/no vote "" means "no" (spare).
   choices: Map<string, string>;
+  // A single channel's vote: yes/no on its one slave, who is punished only if more than half of the masters say yes.
+  single: boolean;
   createdAt: number;
   deadline: number;
   timer?: TimerHandle;
@@ -89,8 +89,12 @@ export interface Link {
   connectedAt: number;
   ready: boolean;
   timer?: TimerHandle;
-  // null for a direct channel; a server-assigned 8-hex id for a hub bridge.
+  // Server-assigned 8-hex id. Every link has one: a single (direct) channel is a hub limited to one slave. Typed
+  // nullable for older call sites; isBridgeLink narrows it.
   bridgeId: string | null;
+  // The one slave of a single (direct) channel: replaced by a new connection, toy names without a bridge prefix,
+  // device indexes stable across reconnects, and no group name or description.
+  single: boolean;
   name: string;
   // Free-text profile description chosen by the slave ("" when none).
   description: string;
@@ -104,14 +108,14 @@ export interface Link {
 export type BridgeLink = Link & { bridgeId: string };
 
 export interface Device {
-  // Room-unique key: the local id for direct channels, "<bridgeId>/<id>" for hubs.
+  // Room-unique key: the local id on a single channel, "<bridgeId>/<id>" on a hub.
   key: string;
   // Local device id, as the end device named it.
   id: string;
   link: Link;
   index: number;
   localName: string;
-  // Name shown to controllers; hubs prefix the bridge name.
+  // Name shown to controllers; hubs (not single channels) prefix the bridge name.
   name: string;
   protocol: string;
   identifier: string | null;
@@ -151,6 +155,8 @@ export interface Room {
   // The running vote on whom to punish, at most one per hub (see hub-punish-vote.m.ts).
   punishVote: PunishVote | null;
   nextReq: number;
+  // Current output levels, keyed "<device index>:<feature>:<output>", shared with every master (levelViews).
+  levels: Map<string, number>;
 }
 
 const rooms = new Map<string, Room>();
@@ -180,6 +186,7 @@ export const room = (channelId: string): Room => {
     tasks: new Map(),
     punishVote: null,
     nextReq: 1,
+    levels: new Map(),
   };
   rooms.set(channelId, created);
   return created;
@@ -241,7 +248,10 @@ export const broadcastControllers = (roomState: Room, message: unknown) => {
 
 export const isBridgeLink = (link: Link): link is BridgeLink => link.bridgeId !== null;
 
-export const linkKeyOf = (link: Link) => link.bridgeId ?? DIRECT_LINK_KEY;
+export const linkKeyOf = (link: Link) => link.bridgeId ?? "";
+
+// The slave link of a single (direct) channel, if any.
+export const singleLink = (roomState: Room): Link | undefined => [...roomState.links.values()].find(link => link.single);
 
 export const isLinkOpen = (roomState: Room, link: Link) => roomState.links.get(linkKeyOf(link)) === link;
 
@@ -262,13 +272,13 @@ export const devicesOf = (roomState: Room, link: Link) =>
   [...roomState.devices.values()].filter(device => device.link === link);
 
 export const deviceKeyFor = (link: Link, deviceId: string) =>
-  link.bridgeId === null ? deviceId : `${link.bridgeId}/${deviceId}`;
+  link.bridgeId === null || link.single ? deviceId : `${link.bridgeId}/${deviceId}`;
 
 export const deviceFor = (roomState: Room, link: Link, deviceId: string) =>
   roomState.devices.get(deviceKeyFor(link, deviceId));
 
 export const displayName = (link: Link, localName: string) =>
-  link.bridgeId === null ? localName : `${link.name} · ${localName}`;
+  link.bridgeId === null || link.single ? localName : `${link.name} · ${localName}`;
 
 // A punished bridge ignores controller commands. Only the punishment itself and the link closing end it.
 export const isPunished = (link: Link) => (link.punishment?.until() ?? 0) > 0;
@@ -337,20 +347,42 @@ export const sendOutput = (
   const device = validateOutput(roomState, index, feature, output, value, duration);
   if (isPunished(device.link)) return;
   sendDeviceOutput(device, feature, output, value, duration);
+  // Every master sees the level, whoever set it.
+  roomState.levels.set(`${device.index}:${feature}:${output}`, value);
+  broadcastControllers(roomState, { type: "level", index: device.index, feature, output, value });
 };
 
-// Stops one device, or every ready link that is not being punished.
+// The current output levels, as masters get them in the welcome and the `levels` frame.
+export const levelViews = (roomState: Room) =>
+  [...roomState.levels].map(([key, value]) => {
+    const [index, feature, output] = key.split(":");
+    return { index: Number(index), feature: Number(feature), output, value };
+  });
+
+// Forgets the levels of one device (by index), or of all devices.
+const clearLevels = (roomState: Room, index?: number) => {
+  for (const key of [...roomState.levels.keys()]) {
+    if (index === undefined || key.startsWith(`${index}:`)) roomState.levels.delete(key);
+  }
+};
+
+// Stops one device, or every ready link that is not being punished. Masters get the remaining levels.
 export const stopAll = (roomState: Room, device?: Device) => {
   for (const link of roomState.links.values()) {
     if (!link.ready || isPunished(link)) continue;
     if (device !== undefined && device.link !== link) continue;
     send(link.socket, { type: "stop", ...(device === undefined ? {} : { id: device.id }) });
+    for (const stopped of roomState.devices.values()) {
+      if (stopped.link === link && (device === undefined || stopped === device)) clearLevels(roomState, stopped.index);
+    }
   }
+  broadcastControllers(roomState, { type: "levels", levels: levelViews(roomState) });
 };
 
 // Forgets a device's state: its index stays reserved, but reads, subscriptions and the entry go.
 export const removeDevice = (roomState: Room, device: Device) => {
   roomState.devices.delete(device.key);
+  clearLevels(roomState, device.index);
   for (const [requestId, pending] of roomState.pending) {
     if (pending.device !== device) continue;
     clearTimeout(pending.timer);

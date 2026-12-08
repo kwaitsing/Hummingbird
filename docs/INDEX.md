@@ -33,13 +33,13 @@ The index key is the only credential. Replies are JSON (not wrapped in `data`), 
 | method | path | body | returns |
 | --- | --- | --- | --- |
 | GET | `/index/:key` | – | `{ "kind": "index", "name": string, "description": string, "rooms": [Room, ...] }` (listed rooms, oldest first). A browser (`Accept: text/html`) gets a plain-text hint to open the link in an app instead. |
-| POST | `/index/:key/rooms` | `{ "name": string, "kind": "hub" \| "direct", "private"?: boolean, "description"?: string }` | `201` with the new `Room`. 400 for a bad body: name 1–64 code points after trimming, one line; `kind` exactly `"hub"` or `"direct"`; `private` boolean; `description` as for channels (0–500 code points, see API.md `PATCH /api/channels/:id`), and only for `"hub"` (a non-empty one on `"direct"` is refused). 413 above 4 KiB. |
+| POST | `/index/:key/rooms` | `{ "name"?: string, "kind": "hub" \| "direct", "private"?: boolean, "description"?: string }` | `201` with the new `Room`. 400 for a bad body: for `"hub"`, name 1–64 code points after trimming, one line (a single channel is named by its slave: a name sent for `"direct"` is ignored); `kind` exactly `"hub"` or `"direct"`; `private` boolean; `description` as for channels (0–500 code points, see API.md `PATCH /api/channels/:id`), and only for `"hub"` (a non-empty one on `"direct"` is refused). 413 above 4 KiB. |
 | OPTIONS | `/index/*` | – | CORS preflight, 204 |
 
 ```ts
 Room = {
   id: string;
-  name: string;
+  name: string;            // a single channel: its slave's profile name ("" while it has none)
   description: string;     // "" when none; the room's channel description (group rooms), editable on the dashboard too
   kind: "hub" | "direct";
   listed: boolean;
@@ -47,6 +47,7 @@ Room = {
   deviceKey: string;       // Slave address: /device/<deviceKey> (the join key of a group room)
   masters: number;         // ready controller sockets
   slaves: number;          // ready bridges (hub) or the ready end-device link (direct)
+  profiles: Profile[];     // the slaves masters can see (name and cover set): announced bridges, or the direct slave
   createdAt: number;       // ms epoch
   emptySince: number | null; // ms epoch since nobody is connected, null while someone is
 }
@@ -54,9 +55,11 @@ Room = {
 
 Listed rooms carry their keys: the index key already lets its holder create rooms and take either role, so it grants nothing more.
 
+A **single channel is named by its slave**: its `name` is the profile name of its connected slave, or `""` while there is none (the masters see the same name in the welcome and at `/control/<key>/info`). It has no name of its own, so the dashboard cannot rename it, and the apps show the slave's profile in its place. Each `Profile` is `{ name: string, description: string /* "" when none */, cover: string }`, where `cover` is the masters' image path for that slave (`/control/<controllerKey>/cover/<bridgeId>?v=<n>`; a single channel is a hub limited to one slave), fetched on the index's server. A slave appears once it has set a name and a cover, and disappears when it leaves.
+
 ## Apps
 
-- Both apps accept an index link wherever they accept a pairing link (`/index/<key>` is a pairing kind in `@hummingbird/core`), and show the shared `IndexBrowser`: the index name and description, its listed rooms with master/slave counts (refreshed every 5 s while visible) under a foldable **Rooms** heading (open by default; the count reads "n of m" while searching) with a search box (room names and descriptions; case- and accent-insensitive, every word must match; Escape clears it), **Create room** (name, group room or single channel, a description for group rooms, private switch), and **Share** (Master and Slave links of a room, with QR codes). After creating a room, its links are shown with a **Join** button.
-- **Master app:** saved indexes appear on the home page and open at `/i/<id>`. Joining a room saves it as an ordinary server (named after the room) and opens its session.
+- Both apps accept an index link wherever they accept a pairing link (`/index/<key>` is a pairing kind in `@hummingbird/core`), and show the shared `IndexBrowser`: the index name and description, its listed rooms with master/slave counts (refreshed every 5 s while visible) under a foldable **Rooms** heading (open by default; the count reads "n of m" while searching) with a search box (room names and descriptions and their slaves' names and descriptions; case- and accent-insensitive, every word must match; Escape clears it). A group room shows its name, description and its slaves (avatar, name, and description on cards; up to six, then "+n"); a single channel shows its slave's cover, name and description, or "Waiting for a slave". **Create room** (group room or single channel; a name and a description for group rooms only; private switch), and **Share** (Master and Slave links of a room, with QR codes). After creating a room, its links are shown with a **Join** button.
+- **Master app:** saved indexes appear on the home page and open at `/i/<id>`. Joining a room saves it as an ordinary server (named after the room; a single channel after its slave, as an automatic name that follows her profile) and opens its session.
 - **Slave app:** the index is remembered next to the link. Joining a room pairs with the room's device address. While linked, the **Rooms** button shows the index again; **Forget index** removes it.
-- **Dashboard:** an index card shows a **Master URL** and a **Slave URL** row. Both carry the same index link, but their QR code, copy and open go through that side's app deep link (`<app>/#/pair?url=<index link>`), because the server cannot redirect an index link to an app the way it does `/control` and `/device` links. Without `CONTROLLER_APP_URL` / `ENDDEV_APP_URL` there is a single **Index URL** row with the plain link. The card nests its rooms (marked temporary, private, and empty) as outlined channel cards in a **Rooms** disclosure (folded by default) with a search over room names and descriptions. Each room folds to its header, chips, description and copy/open buttons for its master and slave links, and starts folded. The disclosure, the query and the folds survive the state refresh.
+- **Dashboard:** an index card shows a **Master URL** and a **Slave URL** row. Both carry the same index link, but their QR code, copy and open go through that side's app deep link (`<app>/#/pair?url=<index link>`), because the server cannot redirect an index link to an app the way it does `/control` and `/device` links. Without `CONTROLLER_APP_URL` / `ENDDEV_APP_URL` there is a single **Index URL** row with the plain link. The card nests its rooms (marked temporary, private, and empty) as outlined channel cards in a **Rooms** disclosure (folded by default) with a search over room names and descriptions (a single room by its slave's name and description). A single room is labelled by its slave's name, or "Single channel" while it has none. Each room folds to its header, chips, description and copy/open buttons for its master and slave links, and starts folded. The disclosure, the query and the folds survive the state refresh.

@@ -7,6 +7,8 @@ export const de: { [K in keyof typeof en]: Message } = {
   joinGroup: "Gruppe beitreten",
   joining: "Beitreten…",
   leaveGroup: "Gruppe verlassen",
+  joinChannel: "Kanal beitreten",
+  leaveChannel: "Kanal verlassen",
   profileRequired: "Name und Titelbild erforderlich",
   link: "Verbindung",
   "status.unpaired": "nicht gekoppelt",

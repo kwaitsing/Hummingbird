@@ -7,4 +7,6 @@ export const de: { [K in keyof typeof en]: Message } = {
   name: "Name",
   server: "Server",
   client: "Client",
+  showMore: "Mehr",
+  showLess: "Weniger",
 };

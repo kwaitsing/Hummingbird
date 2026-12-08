@@ -7,6 +7,8 @@ export const ja: { [K in keyof typeof en]: Message } = {
   joinGroup: "グループに参加",
   joining: "参加中…",
   leaveGroup: "グループを退出",
+  joinChannel: "チャンネルに参加",
+  leaveChannel: "チャンネルを退出",
   profileRequired: "名前とカバーが必要です",
   link: "接続",
   "status.unpaired": "未ペアリング",

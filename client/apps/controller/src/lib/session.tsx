@@ -22,6 +22,9 @@ const PING_MS = 25_000;
 const BATTERY_MS = 60_000;
 // Minimum gap between two output frames for the same device.
 const OUTPUT_GAP_MS = 50;
+// After a local change, levels from the server (other masters, or the echo of our own) are ignored this long, so a
+// slider being dragged does not jump back.
+const LOCAL_HOLD_MS = 600;
 
 export interface OutputTarget { key: string; deviceIndex: number; featureIndex: number; output: string; label: string }
 export interface SessionApi {
@@ -50,7 +53,7 @@ export interface ControlChannel {
   origin: string;
   /** Sends a frame; false when the socket is not open. */
   send: (frame: Record<string, unknown>) => boolean;
-  /** Receives every frame except device lists and input replies. On a hub, each welcome arrives as a `hub` frame. */
+  /** Receives every frame except device lists and input replies. Each welcome arrives as a `hub` or `direct` frame. */
   subscribe: (listener: FrameListener) => () => void;
 }
 
@@ -98,6 +101,8 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
   const lastWelcome = useRef<Record<string, unknown> | null>(null);
   const pending = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout>; value: number; last?: number; sentAt: number }>());
   const deviceSentAt = useRef(new Map<number, number>());
+  // When this master last changed each output locally (performance.now()).
+  const localAt = useRef(new Map<string, number>());
 
   const send = useCallback((frame: Record<string, unknown>): boolean => {
     const ws = socketRef.current;
@@ -121,6 +126,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
     const feature = device?.features.find(candidate => candidate.index === Number(featureIndex));
     const limits = output === undefined ? undefined : feature?.output?.[output];
     if (!device || !feature || !limits || output === undefined || !Number.isFinite(level)) return;
+    localAt.current.set(key, performance.now());
     setLevels(old => old[key] === level ? old : { ...old, [key]: level });
     const value = levelToValue(limits.value, level);
     const item = pending.current.get(key) ?? { value, sentAt: -Infinity };
@@ -163,6 +169,36 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
     let knownTargets = new Set<string>();
     const reads = new ReadTracker();
     const emit = (frame: Record<string, unknown>) => { for (const listener of listeners.current) listener(frame); };
+
+    // Levels shared by the server (server docs/PROTOCOL.md "Levels"): every master's sliders show the toy's state.
+    // Outputs this master is changing itself (dragging, or a pattern playing) keep their local value.
+    const isLocal = (key: string) =>
+      player.active.has(key) || performance.now() - (localAt.current.get(key) ?? -Infinity) < LOCAL_HOLD_MS;
+    const remoteLevel = (entry: unknown): [string, number] | null => {
+      if (typeof entry !== "object" || entry === null) return null;
+      const { index, feature, output, value } = entry as Record<string, unknown>;
+      if (typeof index !== "number" || typeof feature !== "number" || typeof output !== "string" || typeof value !== "number") return null;
+      const limits = devicesRef.current.get(index)?.features.find(candidate => candidate.index === feature)?.output?.[output];
+      if (!limits) return null;
+      const [min, max] = limits.value;
+      return [`${index}:${feature}:${output}`, max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0];
+    };
+    const applyLevel = (entry: unknown) => {
+      const level = remoteLevel(entry);
+      if (!level || isLocal(level[0])) return;
+      setLevels(old => old[level[0]] === level[1] ? old : { ...old, [level[0]]: level[1] });
+    };
+    // The full set: outputs missing from it are off.
+    const applyLevels = (entries: unknown) => {
+      if (!Array.isArray(entries)) return;
+      const remote = new Map(entries.map(remoteLevel).filter((level): level is [string, number] => level !== null));
+      setLevels(old => {
+        const next: Record<string, number> = {};
+        for (const [key, value] of Object.entries(old)) if (isLocal(key)) next[key] = value;
+        for (const [key, value] of remote) if (!isLocal(key)) next[key] = value;
+        return next;
+      });
+    };
 
     const applyDevices = (devices: ControlDevice[]) => {
       devicesRef.current = new Map(devices.map(device => [device.index, device]));
@@ -224,6 +260,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
       const ws = new WebSocket(url);
       current = ws; socketRef.current = ws;
       let welcomed = false;
+      let single = false;
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: "hello", v: PROTOCOL_VERSION, agent: AGENT }));
         ping = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" })); }, PING_MS);
@@ -237,15 +274,22 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
           if (!welcome) return;
           welcomed = true; attempt = 0;
           setKind(welcome.kind); setStatus("connected");
-          applyDevices(welcome.devices); readBattery();
+          applyDevices(welcome.devices); applyLevels(frame.levels); readBattery();
           batteryTimer = setInterval(() => readBattery(), BATTERY_MS);
           // The channel name becomes the display name unless the user named the server (lib/server-name.ts).
           void touchServer(id, url, welcome.name).catch(() => {});
-          lastWelcome.current = welcome.kind === "hub" ? { type: "hub", controller: welcome.controller, bridges: welcome.bridges, name: welcome.name ?? null, description: welcome.description ?? null } : { type: "direct" };
+          // Both kinds feed the hub model: a single channel is a hub limited to one slave, without a group name.
+          single = welcome.kind === "direct";
+          lastWelcome.current = {
+            type: "hub", controller: welcome.controller, bridges: welcome.bridges ?? [],
+            name: single ? null : welcome.name ?? null, description: single ? null : welcome.description ?? null,
+          };
           emit(lastWelcome.current);
           return;
         }
         if (reads.answer(frame)) return;
+        if (frame.type === "level") { applyLevel(frame); return; }
+        if (frame.type === "levels") { applyLevels(frame.levels); return; }
         if (frame.type === "devices") {
           const devices = parseDevices(frame.devices);
           if (!devices) return;
@@ -256,6 +300,10 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
         }
         if (frame.type === "error") console.warn("Server error", frame);
         if (frame.type === "hub.name") void applyServerName(id, frame.name).catch(() => {});
+        // A single channel is named by its slave: follow her profile name (an unusable or empty one keeps the current).
+        if (single && frame.type === "bridge" && typeof frame.bridge === "object" && frame.bridge !== null) {
+          void applyServerName(id, (frame.bridge as Record<string, unknown>).name).catch(() => {});
+        }
         emit(frame);
       };
       ws.onclose = (event: CloseEvent) => {

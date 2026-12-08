@@ -48,11 +48,12 @@ const postRoom = async (key: string, request: Request) => {
     return badRequest("Invalid JSON");
   }
   if (!isRecord(body)) return badRequest("Invalid body");
-  const name = parseRoomName(body.name);
-  if (name === null) return badRequest("Name must be 1–64 characters");
   if (body.kind !== "hub" && body.kind !== "direct") return badRequest('kind must be "hub" or "direct"');
+  // Group rooms are named; a single channel has none (its slave's profile stands in), so a name sent for one is ignored.
+  const name = body.kind === "hub" ? parseRoomName(body.name) : "";
+  if (name === null) return badRequest("Name must be 1–64 characters");
   if (body.private !== undefined && typeof body.private !== "boolean") return badRequest("private must be a boolean");
-  // Optional, group rooms only (like channel descriptions); same rules as on the dashboard.
+  // Optional, group rooms only (a single channel shows its slave's profile instead); same rules as on the dashboard.
   const description = body.description === undefined ? "" : parseHubDescription(body.description);
   if (description === null) return badRequest("Description must be at most 500 characters");
   if (description !== "" && body.kind !== "hub") return badRequest("Only group rooms have a description");

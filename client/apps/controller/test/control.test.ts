@@ -21,10 +21,17 @@ describe("frames", () => {
     expect(welcome).toEqual({ kind: "hub", controller: "c1", devices: [device], bridges: [] } as never);
   });
 
-  test("a direct welcome has a null bridge and no bridges list", () => {
+  test("an older direct welcome has a null bridge and no bridges list", () => {
     const welcome = parseWelcome({ type: "welcome", v: 1, kind: "direct", controller: "c1", devices: [{ ...device, bridge: null }] });
     expect(welcome?.devices[0]?.bridge).toBeNull();
     expect(welcome && "bridges" in welcome).toBe(false);
+  });
+
+  test("a direct welcome (a hub limited to one slave) carries its bridges, and no channel description", () => {
+    const bridges = [{ id: "a1b2c3d4", name: "Alice", cover: "/control/k/cover/a1b2c3d4?v=1", devices: [], punishing: null }];
+    const welcome = parseWelcome({ type: "welcome", v: 1, kind: "direct", controller: "c1", devices: [], description: "ignored", bridges });
+    expect(welcome).toMatchObject({ kind: "direct", bridges });
+    expect(welcome?.description).toBeUndefined();
   });
 
   test("rejects other versions, kinds and malformed devices", () => {

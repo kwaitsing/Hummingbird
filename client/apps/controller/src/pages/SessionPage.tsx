@@ -20,6 +20,7 @@ import { PatternSheet, SpeedStepper } from "./PatternControls";
 import { BridgeCard, BridgeHeader, PhotoRequestSheet } from "./HubControls";
 import { TaskList } from "./TaskControls";
 import { HubHero } from "./HubHero";
+import { PunishVoteButton } from "./PunishVoteControls";
 import { outputLabel, useT } from "../i18n";
 
 // The device name is "<bridge> · <device>" in hub mode; the bridge header already names the bridge.
@@ -37,6 +38,8 @@ export const SessionPage = () => {
   const [photoFor, setPhotoFor] = useState<string | null>(null);
 
   const hubMode = hub?.mode === "hub";
+  // A single channel is a hub limited to one slave: its page opens directly, without a gallery or group hero.
+  const single = hub?.single ?? false;
   const hubActive =
     hubMode && hub !== null && (hub.bridges.some((bridge) => bridge.punishing !== null) || Object.values(hub.requests).some((request) => request.phase !== "verdict"));
   const now = useNow(hubActive);
@@ -59,8 +62,8 @@ export const SessionPage = () => {
 
   const deviceIndexes = [...new Set(session.details.map((target) => target.deviceIndex))];
   const bridges = hubMode && hub ? hub.bridges : [];
-  const selectedBridge = bridges.find((bridge) => bridge.id === search.get("bridge"));
-  const gallery = hubMode && !selectedBridge;
+  const selectedBridge = single ? bridges[0] : bridges.find((bridge) => bridge.id === search.get("bridge"));
+  const gallery = hubMode && !single && !selectedBridge;
   const bridgeOf = new Map<number, string>();
   for (const bridge of bridges) for (const device of bridge.devices) bridgeOf.set(device.index, bridge.id);
   const unassigned = deviceIndexes.filter((index) => !bridgeOf.has(index));
@@ -168,7 +171,7 @@ export const SessionPage = () => {
           <span className={cx("mr-1 size-2.5 rounded-full", connected ? "bg-on-tertiary-container" : "bg-outline")} />
           {t(`session.status.${session.status}`)}
         </Chip>
-        {hubMode && hub && (
+        {hubMode && !single && hub && (
           <Chip tone={hub.connected ? "ok" : "outline"} small>
             {hub.connected ? t("session.hubOnline") : t("session.hubOffline")}
           </Chip>
@@ -200,8 +203,9 @@ export const SessionPage = () => {
 
       {gallery && !bridges.length && <EmptyState icon="link" label={t("session.noSlaves")} />}
       {!hubMode && !deviceIndexes.length && <EmptyState icon="bluetooth" label={t("session.noDevices")} />}
+      {single && !selectedBridge && <EmptyState icon="link" label={t("session.waitingSlave")} />}
 
-      {selectedBridge && (
+      {selectedBridge && !single && (
         <Button variant="tonal" className="self-start" onClick={() => setSearch({}, { viewTransition: true })}>
           <Icon name="back" className="size-5" /> {t("session.slaves")}
         </Button>
@@ -236,8 +240,11 @@ export const SessionPage = () => {
           // Desktop: cover column on the left stays vertically centred in the viewport while the controls scroll.
           <section key={bridge.id} aria-label={bridge.name}
             className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-start lg:gap-6">
-            <div className="lg:sticky lg:top-16 lg:flex lg:h-[calc(100dvh-4rem)] lg:items-center">
-            <Card className="md-morph w-full p-5 shadow-elevation-1 lg:[&_img]:max-h-[calc(100dvh-16rem)] lg:[&_img]:object-contain">
+            {/* min-h, not a fixed height: a card taller than the column grows it instead of overflowing upwards over
+                the status row. The cover's height budget leaves room for the header (and the single channel's vote). */}
+            <div className="lg:sticky lg:top-16 lg:flex lg:min-h-[calc(100dvh-4rem)] lg:items-center">
+            <Card className={cx("md-morph w-full p-5 shadow-elevation-1 lg:[&_img]:object-contain",
+              single ? "lg:[&_img]:max-h-[calc(100dvh-20rem)]" : "lg:[&_img]:max-h-[calc(100dvh-16rem)]")}>
               <BridgeHeader
                 bridge={bridge}
                 src={bridge.cover && hub ? hub.imageUrl(bridge.cover) : null}
@@ -246,6 +253,8 @@ export const SessionPage = () => {
                 pending={pending}
                 onPhoto={() => setPhotoFor(bridge.id)}
               />
+              {/* A single channel has no group hero: its yes/no punishment vote starts here. */}
+              {single && <div className="mt-4"><PunishVoteButton bridges={bridges} /></div>}
             </Card>
             </div>
             <div className="flex min-w-0 flex-col gap-4">
@@ -264,6 +273,7 @@ export const SessionPage = () => {
           {unassigned.map((index) => renderDevice(index, undefined))}
         </div>
       )}
+
 
       <Fab
         icon="stop"

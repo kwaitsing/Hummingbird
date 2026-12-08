@@ -1,4 +1,4 @@
-import { channels } from "@model/channel.m";
+import { channels, type Channel } from "@model/channel.m";
 import {
   broadcastControllers,
   devicesOf,
@@ -39,7 +39,15 @@ export const bridgeViews = (roomState: Room) => readyBridges(roomState)
   .filter(link => link.profileSet && link.cover)
   .map(link => bridgeView(roomState, link));
 
-// Pushes a bridge's current state to every controller. A no-op for direct links, which have no bridge profile.
+// The name masters see for a channel: a hub's dashboard name; for a single (direct) channel, the name its slave chose
+// in its profile ("" while no slave with a complete profile is connected). Single channels have no name of their own.
+export const channelNameFor = (channel: Channel) => {
+  if (channel.kind !== "direct") return channel.name;
+  const roomState = getRoom(channel.id);
+  return (roomState && bridgeViews(roomState)[0]?.name) ?? "";
+};
+
+// Pushes a bridge's current state to every controller.
 export const publishBridge = (roomState: Room, link: Link) => {
   if (!isBridgeLink(link) || !link.ready || roomState.controllers.size === 0) return;
   if (!link.profileSet || !link.cover) {

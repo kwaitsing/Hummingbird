@@ -5,6 +5,7 @@ export { Card, type CardProps, type CardVariant } from "./components/Card";
 export { Chip, type ChipProps, type ChipTone } from "./components/Chip";
 export { DialogProvider, NativeDialog, useDialogs, type DialogApi } from "./components/Dialog";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
+export { ExpandableText, type ExpandableTextProps } from "./components/ExpandableText";
 export { Fab, type FabProps } from "./components/Fab";
 export { Icon, ICON_NAMES, type IconName } from "./components/Icon";
 export { IconButton, type IconButtonProps } from "./components/IconButton";

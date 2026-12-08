@@ -194,26 +194,74 @@ describe("punishment vote", () => {
     m2.controller.close();
   });
 
-  test("direct channels refuse it", async () => {
+  test("single channels are hubs limited to one slave: with none, there is nobody to vote on", async () => {
     const channel = await api("POST", "/channels", { name: "direct one" });
     const m1 = await joinController(String(channel.controllerKey));
-    // Direct welcomes carry the channel name too.
-    expect(m1.welcome).toMatchObject({ kind: "direct", name: "direct one" });
+    // A single channel is named by its slave, not the dashboard: none is connected yet.
+    expect(m1.welcome).toMatchObject({ kind: "direct", name: "", bridges: [] });
     m1.controller.send({ type: "punish.vote.start", seconds: 5 });
-    expect(await m1.controller.expect("error")).toMatchObject({ code: "unsupported" });
+    expect(await m1.controller.expect("error")).toMatchObject({ message: "No slaves to vote on" });
     m1.controller.close();
   });
 });
 
+describe("single channel punishment vote (yes/no)", () => {
+  test("punished only when more than half of the masters vote yes; settled votes close early", async () => {
+    const channel = await api("POST", "/channels", { name: "solo vote" });
+    const deviceKey = String(channel.deviceKey);
+    const controllerKey = String(channel.controllerKey);
+    const alice = await joinBridge(deviceKey, "Alice");
+    const m1 = await joinController(controllerKey);
+    const m2 = await joinController(controllerKey);
+    const m3 = await joinController(controllerKey);
+
+    // Candidates are ignored: the one slave is on the ballot.
+    m1.controller.send({ type: "punish.vote.start", seconds: 7, candidates: ["nope"] });
+    const started = (await m2.controller.expect("punish.vote")).vote as Frame;
+    expect(started).toMatchObject({ single: true, candidates: [alice.id], against: 0 });
+
+    // A plain pick is refused; ballots are yes/no.
+    m1.controller.send({ type: "punish.vote", vote: started.id, bridge: alice.id });
+    expect(await m1.controller.expect("error")).toMatchObject({ message: "approve must be a boolean" });
+
+    // 1 yes, 1 no of 3 masters: not settled yet.
+    m1.controller.send({ type: "punish.vote", vote: started.id, approve: true });
+    m2.controller.send({ type: "punish.vote", vote: started.id, approve: false });
+    let latest = (await m3.controller.expect("punish.vote")).vote as Frame;
+    while ((latest.voted as string[]).length < 2) latest = (await m3.controller.expect("punish.vote")).vote as Frame;
+    expect(latest).toMatchObject({ counts: { [alice.id]: 1 }, against: 1 });
+
+    // 2 yes of 3: more than half, punished at once.
+    m3.controller.send({ type: "punish.vote", vote: started.id, approve: true });
+    expect(await m1.controller.expect("punish.verdict")).toMatchObject({ bridge: alice.id, seconds: 7, single: true, against: 1 });
+    expect(await alice.bridge.expect("punish")).toMatchObject({ type: "punish" });
+
+    for (const peer of [m1.controller, m2.controller, m3.controller, alice.bridge]) peer.close();
+  });
+
+  test("a majority of no closes the vote early and spares the slave", async () => {
+    const channel = await api("POST", "/channels", { name: "solo spare" });
+    const alice = await joinBridge(String(channel.deviceKey), "Alice");
+    const m1 = await joinController(String(channel.controllerKey));
+    const m2 = await joinController(String(channel.controllerKey));
+    m1.controller.send({ type: "punish.vote.start", seconds: 5 });
+    const started = (await m1.controller.expect("punish.vote")).vote as Frame;
+    // 1 no of 2 masters: yes can no longer be more than half.
+    m2.controller.send({ type: "punish.vote", vote: started.id, approve: false });
+    expect(await m1.controller.expect("punish.verdict")).toMatchObject({ bridge: null, single: true, against: 1 });
+    for (const peer of [m1.controller, m2.controller, alice.bridge]) peer.close();
+  });
+});
+
 describe("controller info route", () => {
-  test("returns the channel name and kind for a valid controller key", async () => {
+  test("returns the channel name (a single channel: its slave's) and kind for a valid controller key", async () => {
     const hub = await api("POST", "/channels", { name: "Friday group", kind: "hub" });
     const direct = await api("POST", "/channels", { name: "Edge", kind: "direct" });
     const hubInfo = await fetch(`${HTTP}/control/${String(hub.controllerKey)}/info`);
     expect(hubInfo.status).toBe(200);
     expect(hubInfo.headers.get("access-control-allow-origin")).toBe("*");
     expect(await hubInfo.json()).toEqual({ name: "Friday group", kind: "hub" });
-    expect(await (await fetch(`${HTTP}/control/${String(direct.controllerKey)}/info`)).json()).toEqual({ name: "Edge", kind: "direct" });
+    expect(await (await fetch(`${HTTP}/control/${String(direct.controllerKey)}/info`)).json()).toEqual({ name: "", kind: "direct" });
     expect((await fetch(`${HTTP}/control/${"0".repeat(32)}/info`)).status).toBe(401);
   });
 });

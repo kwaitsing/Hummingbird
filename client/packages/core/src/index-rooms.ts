@@ -6,8 +6,18 @@ import { shareLink, type Pairing } from "./pairing";
 
 export type RoomKind = "hub" | "direct";
 
+/** A slave of a room as the index shows it: name and cover set (the masters' view). */
+export interface RoomProfile {
+  name: string;
+  /** "" when none. */
+  description: string;
+  /** Image path on the server origin (see roomImageUrl). */
+  cover: string;
+}
+
 export interface IndexRoom {
   id: string;
+  /** "" for single channels, which are shown by their slave's profile instead. */
   name: string;
   /** "" when none (always "" for single channels and from older servers). */
   description: string;
@@ -19,6 +29,8 @@ export interface IndexRoom {
   /** Connected masters and slaves. */
   masters: number;
   slaves: number;
+  /** Profiles of the connected slaves that have a name and a cover ([] from older servers). */
+  profiles: RoomProfile[];
   createdAt: number;
   /** Since when nobody has been connected (ms), or null while someone is. */
   emptySince: number | null;
@@ -31,7 +43,8 @@ export interface IndexListing {
 }
 
 export interface NewRoom {
-  name: string;
+  /** Group rooms only: a single channel has no name. */
+  name?: string;
   kind: RoomKind;
   private: boolean;
   /** Group rooms only. */
@@ -59,6 +72,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
+const parseProfile = (value: unknown): RoomProfile | null => {
+  if (!isRecord(value) || typeof value.name !== "string" || typeof value.cover !== "string") return null;
+  if (value.description !== undefined && typeof value.description !== "string") return null;
+  return { name: value.name, description: typeof value.description === "string" ? value.description : "", cover: value.cover };
+};
+
 /** Validates one room from the server, or null. */
 export const parseIndexRoom = (value: unknown): IndexRoom | null => {
   if (!isRecord(value)) return null;
@@ -69,7 +88,14 @@ export const parseIndexRoom = (value: unknown): IndexRoom | null => {
   if (typeof listed !== "boolean" || typeof controllerKey !== "string" || !KEY.test(controllerKey)) return null;
   if (typeof deviceKey !== "string" || !KEY.test(deviceKey)) return null;
   if (!count(masters) || !count(slaves) || !count(createdAt) || (emptySince !== null && !count(emptySince))) return null;
-  return { id, name, description, kind, listed, controllerKey, deviceKey, masters, slaves, createdAt, emptySince };
+  if (value.profiles !== undefined && !Array.isArray(value.profiles)) return null;
+  const profiles: RoomProfile[] = [];
+  for (const entry of (value.profiles as unknown[] | undefined) ?? []) {
+    const profile = parseProfile(entry);
+    if (!profile) return null;
+    profiles.push(profile);
+  }
+  return { id, name, description, kind, listed, controllerKey, deviceKey, masters, slaves, profiles, createdAt, emptySince };
 };
 
 /** Validates an index listing, or null. A malformed room fails the whole listing. */
@@ -84,6 +110,12 @@ export const parseIndexListing = (value: unknown): IndexListing | null => {
   }
   return { name: value.name, description, rooms };
 };
+
+/** Absolute URL of a room image path (a slave cover) on the index's server. */
+export const roomImageUrl = (index: Pairing, path: string): string => new URL(path, shareLink(index)).href;
+
+/** What names a room in a list: its name, or for a single channel its slave's name (null while it has none). */
+export const roomTitle = (room: IndexRoom): string | null => room.name || room.profiles[0]?.name || null;
 
 /** Thrown by fetchIndex and createIndexRoom. `status` is the HTTP status, or 0 when the server was not reached. */
 export class IndexError extends Error {

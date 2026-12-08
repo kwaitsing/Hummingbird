@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { Button, CANDY_SOLID, Chip, cx, Icon, NativeDialog, TextField, type CandyTone } from "@hummingbird/ui";
+import { Button, CANDY_SOLID, Chip, cx, ExpandableText, Icon, NativeDialog, TextField, type CandyTone } from "@hummingbird/ui";
 import { useHub, useNow, type HubApi } from "../lib/hub";
 import { visiblePhotos, type HubBridge, type HubRequest } from "../lib/hub-state";
 import { useT } from "../i18n";
@@ -50,23 +50,27 @@ export const BridgeCover = ({ name, src, morph }: { name: string; src: string | 
   );
 };
 
+// The cover and name open the slave's page; the description below unfolds in place when it is long (a toggle cannot
+// sit inside the open button).
 export const BridgeCard = ({ bridge, src, onOpen }: { bridge: HubBridge; src: string | null; onOpen: () => void }) => {
   const t = useT();
   return (
-  <button type="button" onClick={onOpen} aria-label={t("hub.control", { name: bridge.name })}
-    className="md-card md-morph flex min-w-0 cursor-pointer flex-col gap-4 rounded-shape-2xl bg-surface-container-low p-3 text-left transition-colors hover:bg-surface-container-high">
-    <BridgeCover key={src} name={bridge.name} src={src} morph={coverMorph(bridge.id)} />
-    <div className="flex w-full items-center gap-3 px-2 pb-2">
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate text-xl font-semibold">{bridge.name}</h2>
-        {bridge.description && <p className="line-clamp-2 text-sm break-words whitespace-pre-line">{bridge.description}</p>}
-        <p className="text-sm text-on-surface-variant">{t("hub.devices", { count: bridge.devices.length })}</p>
+  <div className="md-card md-morph flex min-w-0 flex-col rounded-shape-2xl bg-surface-container-low transition-colors hover:bg-surface-container-high">
+    <button type="button" onClick={onOpen} aria-label={t("hub.control", { name: bridge.name })}
+      className="flex min-w-0 cursor-pointer flex-col gap-4 rounded-shape-2xl p-3 pb-2 text-left">
+      <BridgeCover key={src} name={bridge.name} src={src} morph={coverMorph(bridge.id)} />
+      <div className="flex w-full items-center gap-3 px-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xl font-semibold">{bridge.name}</h2>
+          <p className="text-sm text-on-surface-variant">{t("hub.devices", { count: bridge.devices.length })}</p>
+        </div>
+        {bridge.lock && bridge.lock.state !== "unlocked" && <Icon name="lock" className="size-5 text-on-surface-variant" />}
+        <LockMark bridge={bridge} />
+        <Icon name="play" className="size-6 text-primary" />
       </div>
-      {bridge.lock && bridge.lock.state !== "unlocked" && <Icon name="lock" className="size-5 text-on-surface-variant" />}
-      <LockMark bridge={bridge} />
-      <Icon name="play" className="size-6 text-primary" />
-    </div>
-  </button>
+    </button>
+    {bridge.description && <ExpandableText text={bridge.description} lines={2} label={t("hub.description")} className="px-5 pb-4 text-sm" />}
+  </div>
   );
 };
 

@@ -123,6 +123,7 @@ export const fr: { [K in keyof typeof en]: Message } = {
   "index.unfoldRoom": "Afficher les détails de {name}",
   "index.foldRoom": "Masquer les détails de {name}",
   "index.temporary": "Temporaire",
+  "index.singleChannel": "Canal simple",
   "index.private": "Privé",
   "index.empty": "Vide",
 };

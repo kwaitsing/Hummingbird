@@ -18,22 +18,25 @@ Both sockets use the Hummingbird protocols in [PROTOCOL.md](PROTOCOL.md).
 | --- | --- | --- |
 | Bridges | 1 (a new bridge replaces the old one, close 4000) | any number, up to 32 |
 | Device names seen by controllers | `Lovense Edge` | `<bridge name> · Lovense Edge` |
-| Bridge list, profile, cover, photo, vote, punish, punishment vote, chastity lock | no (rejected) | yes |
+| Slave profile (name, cover, description), required before toys are announced | yes | yes (per bridge) |
+| Channel name and description shown to masters and slaves | no (named by its slave) | yes |
+| Bridge list, photo, tasks, vote, punish, chastity lock | yes (a hub limited to one slave, see [PROTOCOL.md](PROTOCOL.md#direct-channel)) | yes |
+| Device names | no bridge prefix | `<bridge> · <device>` |
 
 Device indexes are unique across the whole hub. Each (bridge, local device id) pair keeps its index while the server runs.
 
 ## Bridge identity, profile and cover (memory only)
 
-- Each hub link gets a public `bridgeId` (8 hex characters) and an independent private HTTP ID (32 random bytes, 64 hex characters). Its Slave `welcome` contains `"bridge": "<publicId>"`, `"bridgeHttp": "<privateId>"`, and the hub's dashboard name as `"name"`. Direct channels omit these fields. Only public IDs appear in Master/dashboard views and commands.
+- Each hub link gets a public `bridgeId` (8 hex characters) and an independent private HTTP ID (32 random bytes, 64 hex characters). Its Slave `welcome` contains `"bridge": "<publicId>"`, `"bridgeHttp": "<privateId>"`, and the hub's dashboard name as `"name"`. A direct channel's link gets `bridgeHttp` too (for its cover), but no `bridge`, `name` or `description`. Only public IDs appear in Master/dashboard views and commands.
 - All `/bridge/<joinKey>/<bridgeId>/...` route examples below use the **private `welcome.bridgeHttp` value** in the `<bridgeId>` position, not the public `welcome.bridge` value. The shared join key alone, or paired with a public ID, cannot access a Slave's HTTP resources. Private IDs are per connection, expire on disconnect/kick/key rotation, and are rechecked after uploads finish. Clients must use the updated welcome format; there is no fallback accepting public IDs.
 - A Slave can request the controller key (`controller.request`) and invite Masters by QR/link on a hub as well as a direct channel. This grants full channel-wide Master access, but does not reveal another Slave's private HTTP ID or persistent slave token.
 - Hub name: the channel name set on the dashboard. Both bridges and controllers get it in `welcome` (`name`), and every ready bridge and controller gets `{ "type": "hub.name", "name": "<name>", "description": "<description>" }` when it is renamed (`PATCH /api/channels/:id`). The Slave app shows it below its profile; the Master app shows it in the hero of the slave gallery and uses it as the saved server's display name (unless the user named the server; see `GET /control/<controllerKey>/info` in [API.md](API.md)).
 - Hub description: free text set on the dashboard (`PATCH /api/channels/:id` with `description`, 0–500 code points; see [API.md](API.md)), stored with the channel in SQLite. Bridges and controllers get it in `welcome` (`description`, `""` when none). A change to the name or the description pushes `{ "type": "hub.name", "name": "<name>", "description": "<description>" }` to every ready bridge and controller; the description rides on `hub.name` rather than a new frame type because older Slave apps close their link on unknown frames. The Slave app shows it under the hub name; the Master app shows it in the gallery hero.
 - Bridge → server: `{ "type": "profile", "name": "Alice", "description": "Likes tasks" }`. The name is 1–32 characters, trimmed; the default is `Bridge <id>`. `description` is optional: 0–200 code points after trimming, CRLF becomes LF, line breaks and tabs are allowed, other control characters are not (`error`, `bad_message`); omitting it keeps the current one and `""` clears it. Every profile change is pushed to all controllers. The Slave app keeps the description with the profile in IndexedDB and re-sends it on every welcome; the Master app shows it on the slave's gallery card and page, and the dashboard lists it with the bridge.
-- A name and cover are required before joining the controller gallery. Until both are supplied, `device.add` returns `profile_required`. The Bridge app holds device announcements until the cover upload succeeds and restores the profile on reconnect.
+- A name and cover are required before joining the controller gallery. Until both are supplied, `device.add` returns `profile_required`. Direct channels require the same profile of their one slave, who is listed as their only bridge. The Bridge app holds device announcements until the cover upload succeeds and restores the profile on reconnect.
 - Controller galleries preserve the bridge's chosen cover aspect ratio at responsive widths; selecting a card opens only that bridge's controls. Dashboard bridge lists start collapsed and use small circular avatars when expanded. The Bridge crop editor offers Original, 1:1, 4:3, 16:9, 3:4, and custom width/height (up to 2048 pixels each), with drag, zoom and keyboard-accessible position sliders. The chosen crop is exported and compressed before upload without silently shrinking its dimensions; if it exceeds the upload budget, a smaller size must be chosen.
 - Cover upload over HTTP:
-  - `PUT /bridge/<joinKey>/<bridgeId>/cover`
+  - `PUT /bridge/<joinKey>/<bridgeId>/cover` (also on a direct channel, with its device key and its link's `bridgeHttp`)
   - Body: the image bytes. `Content-Type` must be `image/jpeg`, `image/png` or `image/webp`; anything else gets 415. Larger than 1 MiB gets 413.
    - The private HTTP ID must belong to a currently open, handshaken link of that hub, otherwise 404.
   - `DELETE` on the same path removes the cover.
@@ -88,6 +91,7 @@ Controller → server:
 { "type": "lock.config", "bridge": "<bridgeId>", "visible": true, "earlyOpen": false }   // any single master, no vote; at least one field
 { "type": "punish.vote.start", "seconds": 30, "candidates": ["<bridgeId>", ...] }   // seconds: integer 1–3600; candidates: optional, default every announced bridge
 { "type": "punish.vote", "vote": "<voteId>", "bridge": "<bridgeId>" }               // pick one candidate; re-voting replaces the pick
+{ "type": "punish.vote", "vote": "<voteId>", "approve": true }                      // single channels: yes/no instead (see Punishment vote)
 ```
 
 Image GETs: `GET /control/<controllerKey>/cover/<bridgeId>`, `GET /control/<controllerKey>/photo/<requestId>` and `GET /control/<controllerKey>/task/<taskId>` (task proof photo). All send `Cache-Control: no-store` and the stored content type, and 404 when the image is gone.
@@ -134,14 +138,16 @@ Any controller (master) can ask the masters to choose which slave is punished. M
 
 The Master app starts a vote from the gallery hero ("Vote to punish": length and candidates; no slave is selected by default and at least one must be picked, the app always sends the explicit `candidates` list) and shows a floating ballot with the candidates' avatars and live counts; the result is a toast. A master may hide the ballot; while the vote runs, the hero button ("Punishment vote running") shows it again.
 
+**Single (direct) channels** vote yes/no on their one slave instead. `punish.vote.start` ignores `candidates` (the slave is the only one). Ballots are `{ "type": "punish.vote", "vote": "<voteId>", "approve": true | false }` (true punishes, false spares; re-voting replaces the ballot; a `bridge` ballot gets `error` "approve must be a boolean"). `punish.vote` and `punish.verdict` carry `"single": true` and `"against": <no ballots>`; the yes ballots are the slave's count in `counts`. She is punished only if **yes ballots are more than half of the connected masters**; the vote closes as soon as that is reached or can no longer be reached (no ballots are at least half), or when every master voted, or at the deadline. Otherwise `bridge: null` (spared). The Master app starts it from the slave's page ("Vote to punish": length only) and shows a Punish / Spare ballot with the live tally.
+
 ## Tasks
 
-A controller can propose a free-text task for one bridge. The controllers vote on it with the same `vote` frame (majority rule); if it passes, the bridge receives it, and every controller follows its status. The bridge finishes it by sending a proof photo, which the controllers review under the veto rule: one reject fails the task and punishes the bridge. Tasks live in memory only (`server/src/model/hub-task.m.ts`).
+A controller can propose a free-text task for one bridge. The controllers vote on it with the same `vote` frame (majority rule); if it passes, the bridge receives it, and every controller follows its status. The bridge finishes it by sending a proof photo, which needs at least one approval and no rejects. Tasks live in memory only (`server/src/model/hub-task.m.ts`).
 
 ```
 voting ──majority approves──► assigned ──task.ack──► acknowledged
-   │                              └───────proof photo upload──┴──► review ──no reject──► done
-   └──rejected (forgotten)                                           └──any reject──► failed (+ punishment)
+   │                              └───────proof photo upload──┴──► review ──approved without rejects──► done
+   └──rejected (forgotten)                                           └──any reject or no votes──► failed (+ punishment)
 ```
 
 1. **Propose:** `task.propose` with `bridge`, `text`, an optional `duration` and an optional `punish`.
@@ -160,8 +166,8 @@ voting ──majority approves──► assigned ──task.ack──► acknowl
    - The photo lives in memory with its task and is freed whenever the task is dropped: the 20-task cap pushing out the oldest finished task, the bridge leaving, or the room being deleted.
    - The Slave app's Done button opens the same viewfinder as photo requests (not blurred), with the same file-input fallback when in-page camera access is unavailable; the photo is compressed like a requested photo before upload.
 6. **Review** (veto rule): every controller, the proposer included, votes with `{ "type": "vote", "request": "<taskId>", "approve": bool }`; each vote rebroadcasts `task` with the new `review` tally. The review resolves at its deadline or earlier (see [Early resolution](#early-resolution)): at once on the first reject, or once every connected controller has approved.
-   - No reject (including no votes at all): `status: "done"` (final).
-   - Any reject: `status: "failed"` (final), and the bridge's punishment starts with the task's `punish` seconds (the usual `punish` frames, see Punishment).
+   - At least one approval and no rejects: `status: "done"` (final).
+   - Any reject, or no approvals by the deadline: `status: "failed"` (final), and the bridge's punishment starts with the task's `punish` seconds (the usual `punish` frames, see Punishment).
    - Controllers and the bridge get the final `task`. The Slave app shows "under review" with the countdown, then a toast for the result.
 7. **Disconnect:** a bridge's tasks are dropped when its link closes, including a running vote or review (no punishment then) and any proof photos; controllers get `task.removed` for each. The next link has a new bridge id and starts with no tasks.
 
@@ -175,7 +181,7 @@ Every yes/no vote in a hub resolves before its deadline once its outcome is sett
 | --- | --- | --- |
 | Photo request | veto | any reject (→ rejected), or every connected master voted (all approved → approved) |
 | Task proposal | majority | every connected master voted |
-| Task proof review | veto | any reject (→ failed), or every connected master voted (all approved → done) |
+| Task proof review | veto, at least one approval required | any reject (→ failed), or every connected master voted (all approved → done) |
 | Lock opening/unlock (`kind: "open"` / `"unlock"`) | strict majority | every connected master voted |
 | Lock extension (`kind: "extend"`) | median | every connected master submitted a proposal |
 
@@ -188,7 +194,7 @@ A slave can wear a **chastity lock**: a virtual item on its bridge, not a BLE to
 ### Slave identity and persistence
 
 - Bridge ids change on every link, so a lock is tied to a **slave token** instead: the bridge sends `"slave": "<32 lowercase hex>"` in its `hello` (device protocol). The Slave app creates it once per install and keeps it in IndexedDB (`identity` store). It is a secret: whoever holds it owns the lock state.
-- Without a valid token (or on a direct channel) there is no lock: `lock.*` frames get `error` with `code: "unsupported"`.
+- Without a valid token there is no lock: `lock.*` frames get `error` with `code: "unsupported"`. Direct channels have locks like hubs.
 - If another open link of the same hub already uses the token, that older link is closed with 4000 `replaced`, so a lock has one owner.
 - **SQLite**, unlike covers and photos: table `chastity_locks` (one row per channel and `sha256(token)`, including the code photo as a BLOB) and `slave_marks` (open-request counts). Locks survive reconnects and server restarts; unlock timers are re-armed at startup, and an overdue lock unlocks at once. Votes are memory only: a restart drops a running vote. Deleting the channel deletes its locks and marks. Masters only see a lock while its slave is connected (it is part of the bridge view).
 

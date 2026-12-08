@@ -7,6 +7,8 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   joinGroup: "加入群組",
   joining: "加入中…",
   leaveGroup: "離開群組",
+  joinChannel: "加入頻道",
+  leaveChannel: "離開頻道",
   profileRequired: "需要名稱和封面",
   link: "連線",
   "status.unpaired": "未配對",

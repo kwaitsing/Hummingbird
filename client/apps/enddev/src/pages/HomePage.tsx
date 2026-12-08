@@ -56,6 +56,7 @@ import { useBatteryPrompt, useKeepAlive } from "../native/useNative";
 const useUpdater: typeof useVersionUpdater = isNative ? () => {} : useVersionUpdater;
 
 // The hub (group) this slave has joined, as named and described on the server dashboard. Updates live on change.
+// A single channel has no such row: only the slave's own profile is shown.
 const HubNameRow = ({ name, description }: { name: string; description: string | null }) => {
   const t = useT();
   return (
@@ -201,15 +202,18 @@ export const HomePage = () => {
     );
   }
 
-  if (hub.bridgeId && !hub.profileReady) {
+  // Hubs and direct channels alike: the masters see this slave only once it has a name and a cover.
+  // A single channel is a hub limited to one slave: hub features, but no group to name or leave.
+  const group = hub.bridgeId !== null && !hub.single;
+  if (hub.profileRequired && !hub.profileReady) {
     return (
       <>
-        <TopAppBar title={t("joinGroup")} client={APP_VERSION} server={server} trailing={<UpdateButton />} />
+        <TopAppBar title={t(group ? "joinGroup" : "joinChannel")} client={APP_VERSION} server={server} trailing={<UpdateButton />} />
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 p-5 md:max-w-4xl">
           <p className="text-sm text-on-surface-variant">{t("profileRequired")}</p>
           <ProfileCard hub={hub} />
-          {hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}
-          <Button variant="text" onClick={() => void link.unpair()}>{t("leaveGroup")}</Button>
+          {group && hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}
+          <Button variant="text" onClick={() => void link.unpair()}>{t(group ? "leaveGroup" : "leaveChannel")}</Button>
         </main>
       </>
     );
@@ -311,8 +315,8 @@ export const HomePage = () => {
 
         {battery.show && <BatteryCard onAllow={battery.allow} onDismiss={battery.dismiss} />}
 
-        {hub.bridgeId && <ProfileCard hub={hub} collapsible />}
-        {hub.bridgeId && hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}
+        {hub.profileRequired && <ProfileCard hub={hub} collapsible />}
+        {group && hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}
 
         {hub.punishing !== null && <PunishmentBanner until={hub.punishing} />}
 

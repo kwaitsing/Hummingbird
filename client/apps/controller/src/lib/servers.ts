@@ -33,7 +33,9 @@ export const touchServer = async (id: string, url: string, name?: string): Promi
   await servers.put(id, withServerName({ ...current, url, lastUsed: Date.now() }, name));
 };
 
-export const addServer = async (url: string, name?: string): Promise<Server> => {
+/** `automatic`: `name` is a suggestion (e.g. a single room's slave), not typed by the user, so the server's own name
+ * may still replace it. */
+export const addServer = async (url: string, name?: string, automatic = false): Promise<Server> => {
   const result = parsePairingUrl(url, "control");
   if (!result.ok) throw new Error(result.reason);
   const existing = (await servers.list()).find(({ value }) => {
@@ -48,7 +50,7 @@ export const addServer = async (url: string, name?: string): Promise<Server> => 
     url: result.pairing.url,
     createdAt: Date.now(),
     lastUsed: Date.now(),
-    named: typed !== "",
+    named: typed !== "" && !automatic,
   };
   await servers.put(server.id, server);
   // Without a typed name, the server's own name replaces the host label once it arrives (non-blocking).

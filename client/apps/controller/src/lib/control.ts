@@ -26,7 +26,8 @@ export interface Welcome {
   kind: "direct" | "hub";
   controller: string;
   devices: ControlDevice[];
-  /** Hub channels only, in the bridge shape of the hub frames (see hub-state.ts). */
+  /** The slaves, in the bridge shape of the hub frames (see hub-state.ts). A single (direct) channel is a hub limited
+   * to one slave, so it has them too. */
   bridges?: unknown;
   /** The channel (hub) name set on the server dashboard. Absent when the server did not send one (older servers send it for hubs only). */
   name?: string;
@@ -98,7 +99,7 @@ export const parseWelcome = (frame: Record<string, unknown>): Welcome | null => 
     kind: frame.kind,
     controller: frame.controller,
     devices,
-    ...(frame.kind === "hub" ? { bridges: frame.bridges } : {}),
+    ...(frame.bridges !== undefined ? { bridges: frame.bridges } : {}),
     ...(typeof frame.name === "string" ? { name: frame.name } : {}),
     ...(frame.kind === "hub" && typeof frame.description === "string" ? { description: frame.description } : {}),
   };

@@ -148,8 +148,10 @@ networkStatus(): Promise<{ connected: boolean; type: NetworkType }> // extra: cu
 
 - `start` runs `KeepAliveService`, a `connectedDevice` foreground service with an ongoing low-importance
   notification on the "Connection" channel (tap opens the app, optional action button `stopLabel`). It holds a
-  partial wake lock and a Wi-Fi lock (`WIFI_MODE_FULL_LOW_LATENCY` on API 29+, `FULL_HIGH_PERF` before) until
-  `stop`. On API 33+ it asks for `POST_NOTIFICATIONS` once per process; if denied, the service still runs.
+  partial wake lock and Wi-Fi locks until `stop`: `WIFI_MODE_FULL_HIGH_PERF` up to API 33 (the only mode that
+  keeps Wi-Fi out of power save with the screen off) and `WIFI_MODE_FULL_LOW_LATENCY` on API 29+ (only active
+  while the app is on screen). API 34+ turns `HIGH_PERF` into `LOW_LATENCY`, so there Wi-Fi drops to power save
+  with the screen off. That only adds latency, well within the link heartbeat. On API 33+ it asks for `POST_NOTIFICATIONS` once per process; if denied, the service still runs.
 - Call `start` while the app is in the foreground: Android 12+ refuses to start foreground services from the
   background (`start` then rejects).
 - The service is `START_NOT_STICKY` and stops itself when restarted without the app (process death), when the

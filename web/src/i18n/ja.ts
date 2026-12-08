@@ -123,6 +123,7 @@ export const ja: { [K in keyof typeof en]: Message } = {
   "index.unfoldRoom": "{name} の詳細を表示",
   "index.foldRoom": "{name} の詳細を隠す",
   "index.temporary": "一時的",
+  "index.singleChannel": "シングルチャンネル",
   "index.private": "非公開",
   "index.empty": "無人",
 };

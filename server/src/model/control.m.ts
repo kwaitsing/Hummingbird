@@ -6,6 +6,7 @@ import {
   deviceFor,
   deviceSend,
   dropEmptyRoom,
+  levelViews,
   getRoom,
   isReadingValue,
   readInput,
@@ -23,7 +24,7 @@ import {
   type Room,
   type Socket,
 } from "@model/hub.m";
-import { bridgeViews } from "@model/hub-view.m";
+import { bridgeViews, channelNameFor } from "@model/hub-view.m";
 import { castVote, DEFAULT_PHOTO_TIMEOUT_SECONDS, recheckPhotoVotes, requestPhoto } from "@model/hub-photo.m";
 import { lockControllerMessage, recheckLockVotes } from "@model/hub-lock.m";
 import { punishVoteControllerLeft, punishVoteMessage, sendPunishVote } from "@model/hub-punish-vote.m";
@@ -244,23 +245,19 @@ const handleMessage = async (roomState: Room, controller: Controller, message: R
       return;
     case "photo.request":
     case "vote":
-      if (!isHub(roomState)) fail("unsupported", "Photo requests and votes need a hub channel");
       if (message.type === "photo.request") handlePhotoRequest(roomState, controller, message);
       else handleVote(roomState, controller, message);
       return;
     case "task.propose":
-      if (!isHub(roomState)) fail("unsupported", "Tasks need a hub channel");
       handleTaskPropose(roomState, controller, message);
       return;
     case "lock.vote":
     case "lock.unlock":
     case "lock.config":
-      if (!isHub(roomState)) fail("unsupported", "Locks need a hub channel");
       lockControllerMessage(roomState, controller, message);
       return;
     case "punish.vote.start":
     case "punish.vote":
-      if (!isHub(roomState)) fail("unsupported", "Punishment votes need a hub channel");
       punishVoteMessage(roomState, controller, message);
       return;
     default:
@@ -292,15 +289,19 @@ const handleHello = (roomState: Room, controller: Controller, message: Record<st
     controller: controller.id,
     config: configVersion,
     devices: deviceViews(roomState),
-    // The channel name (dashboard) for both kinds; apps use it as the server's display name.
-    name: channel?.name ?? "",
-    // The hub description (dashboard), shown to masters and slaves.
-    ...(hub ? { description: channel?.description ?? "", bridges: bridgeViews(roomState) } : {}),
+    // Current output levels, so every master's sliders show the same state (then `level` / `levels` frames).
+    levels: levelViews(roomState),
+    // A hub's dashboard name, or a single channel's slave's profile name; apps use it as the server's display name.
+    name: channel ? channelNameFor(channel) : "",
+    // A hub's description (dashboard). A single (direct) channel is a hub limited to one slave, without a description.
+    ...(hub ? { description: channel?.description ?? "" } : {}),
+    // The slaves with a complete profile: any number on a hub, at most one on a single channel.
+    bridges: bridgeViews(roomState),
   });
   // The task list follows the welcome as its own frame, so the welcome parsers stay unchanged.
-  if (hub) send(controller.socket, { type: "tasks", tasks: taskViews(roomState) });
+  send(controller.socket, { type: "tasks", tasks: taskViews(roomState) });
   // A running punishment vote, so late joiners can still vote.
-  if (hub) sendPunishVote(roomState, controller);
+  sendPunishVote(roomState, controller);
 };
 
 const controllerFor = (roomState: Room, socket: Socket) =>

@@ -15,8 +15,8 @@ import { startPunishment } from "@model/hub-punish.m";
 
 // Tasks: a controller proposes a free-text task for one bridge, the controllers vote (majority), and an approved
 // task is delivered to that bridge. The bridge acknowledges it and finishes it by uploading a proof photo (HTTP, see
-// hub.c.ts). The controllers then review the photo under the veto rule: one reject fails the task and punishes the
-// bridge; otherwise it is done. Everything, photos included, lives in memory only. Wire format in docs/HUB.md ("Tasks").
+// hub.c.ts). The proof needs at least one approval and no rejects; otherwise the task fails and the bridge is punished.
+// Everything, photos included, lives in memory only. Wire format in docs/HUB.md ("Tasks").
 
 // Longer than the 5 s photo vote: the others need time to read the text (or look at the proof). Used for both the
 // proposal vote and the proof review; both resolve early once decided (every connected master voted, or — review
@@ -134,15 +134,16 @@ const finishTaskVote = (roomState: Room, task: HubTask) => {
   publishStatus(roomState, task);
 };
 
-// Veto rule: a single reject fails the task and starts the punishment; no votes or only approvals make it done.
+// Reject votes veto approval. If nobody approves before the deadline, the task also fails.
 const finishReview = (roomState: Room, task: HubTask) => {
   if (task.status !== "review" || roomState.tasks.get(task.id) !== task) return;
   clearTimeout(task.timer);
   task.timer = undefined;
-  const rejected = tallyVotes(task.reviewVotes, "veto").result === "rejected";
-  task.status = rejected ? "failed" : "done";
+  const { approve, reject } = tallyVotes(task.reviewVotes, "veto");
+  const failed = approve === 0 || reject > 0;
+  task.status = failed ? "failed" : "done";
   publishStatus(roomState, task);
-  if (rejected) startPunishment(roomState, task.link, task.punish);
+  if (failed) startPunishment(roomState, task.link, task.punish);
 };
 
 // Resolves a proposal or review before its deadline once it is decided (see voteDecided): every connected master voted

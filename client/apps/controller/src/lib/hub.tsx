@@ -19,7 +19,10 @@ import {
 } from "./hub-state";
 
 export interface HubApi {
+  /** "hub" for hubs and single channels alike (a single channel is a hub limited to one slave). */
   mode: HubMode;
+  /** A single (direct) channel: one slave, no gallery and no group name. */
+  single: boolean;
   connected: boolean;
   controller: string | null;
   /** Hub name from the server dashboard; null until known. */
@@ -112,15 +115,16 @@ export const HubProvider = ({ children }: { children: ReactNode }) => {
 
   const origin = channel?.origin ?? "";
   const imageUrl = useCallback((path: string) => imageUrlFor(origin, path), [origin]);
-  const mode: HubMode = channel?.kind ?? "probing";
+  const mode: HubMode = channel?.kind ? "hub" : "probing";
+  const single = channel?.kind === "direct";
   const connected = mode === "hub" && (channel?.connected ?? false);
 
   const value = useMemo<HubApi>(
     () => ({
-      mode, connected, controller: model.controller, name: model.name, description: model.description, bridges: model.bridges, requests: model.requests,
+      mode, single, connected, controller: model.controller, name: model.name, description: model.description, bridges: model.bridges, requests: model.requests,
       imageUrl, requestPhoto, vote, tasks: model.tasks, proposeTask,
     }),
-    [mode, connected, model, imageUrl, requestPhoto, vote, proposeTask],
+    [mode, single, connected, model, imageUrl, requestPhoto, vote, proposeTask],
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

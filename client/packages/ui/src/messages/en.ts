@@ -5,4 +5,6 @@ export const en = {
   name: "Name",
   server: "server",
   client: "client",
+  showMore: "More",
+  showLess: "Less",
 };

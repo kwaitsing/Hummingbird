@@ -123,6 +123,7 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   "index.unfoldRoom": "顯示 {name} 的詳細資料",
   "index.foldRoom": "隱藏 {name} 的詳細資料",
   "index.temporary": "臨時",
+  "index.singleChannel": "單人頻道",
   "index.private": "私密",
   "index.empty": "無人",
 };

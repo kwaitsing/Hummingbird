@@ -123,6 +123,7 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   "index.unfoldRoom": "显示 {name} 的详情",
   "index.foldRoom": "隐藏 {name} 的详情",
   "index.temporary": "临时",
+  "index.singleChannel": "单人频道",
   "index.private": "私密",
   "index.empty": "无人",
 };

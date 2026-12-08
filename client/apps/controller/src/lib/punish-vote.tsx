@@ -7,6 +7,7 @@ import {
   emptyPunishVote,
   parsePunishVoteFrame,
   pickPunishCandidate,
+  decidePunish,
   reducePunishVote,
   type PunishVerdict,
   type PunishVoteModel,
@@ -20,6 +21,8 @@ export interface PunishVoteApi extends PunishVoteModel {
   start: (seconds: number, candidates: string[] | null) => void;
   /** Picks one slave in the running vote; re-picking replaces the pick. */
   pick: (bridge: string) => void;
+  /** A single channel's yes/no vote: true punishes, false spares; voting again replaces the ballot. */
+  decide: (approve: boolean) => void;
   /** True while this master has hidden the running vote's ballot. */
   hidden: boolean;
   /** Hides the running vote's ballot (until the next vote or `show`). */
@@ -32,8 +35,8 @@ const Context = createContext<PunishVoteApi | null>(null);
 
 export const usePunishVote = (): PunishVoteApi | null => useContext(Context);
 
-export const verdictText = (verdict: PunishVerdict, nameOf: (bridge: string) => string): string => {
-  if (verdict.bridge === null) return t("punishVote.nobody");
+export const verdictText = (verdict: PunishVerdict, nameOf: (bridge: string) => string, spared?: string): string => {
+  if (verdict.bridge === null) return verdict.single ? t("punishVote.spared", { name: spared ?? t("hub.slave") }) : t("punishVote.nobody");
   const params = { name: nameOf(verdict.bridge), seconds: verdict.seconds };
   return verdict.tie ? t("punishVote.resultTie", params) : t("punishVote.result", params);
 };
@@ -49,6 +52,9 @@ export const PunishVoteProvider = ({ children }: { children: ReactNode }) => {
   // Names as last seen, so a verdict for a slave that just left still names it.
   const names = useRef(new Map<string, string>());
   for (const bridge of hub?.bridges ?? []) names.current.set(bridge.id, bridge.name);
+  // A single channel's slave, named in the "spared" result (the verdict carries no bridge then).
+  const singleName = useRef<string | undefined>(undefined);
+  if (hub?.single && hub.bridges[0]) singleName.current = hub.bridges[0].name;
   const subscribe = channel?.subscribe;
   const send = channel?.send;
 
@@ -65,7 +71,7 @@ export const PunishVoteProvider = ({ children }: { children: ReactNode }) => {
       if (!event) return;
       update(reducePunishVote(current.current, event));
       if (event.type === "verdict") {
-        toast(verdictText(event.verdict, (bridge) => names.current.get(bridge) ?? t("hub.slave")));
+        toast(verdictText(event.verdict, (bridge) => names.current.get(bridge) ?? t("hub.slave"), singleName.current));
       }
     });
   }, [subscribe, toast, update]);
@@ -93,13 +99,22 @@ export const PunishVoteProvider = ({ children }: { children: ReactNode }) => {
     [sendOrWarn, update],
   );
 
+  const decide = useCallback(
+    (approve: boolean) => {
+      const vote = current.current.vote;
+      if (!vote?.single || !sendOrWarn({ type: "punish.vote", vote: vote.id, approve })) return;
+      update(decidePunish(current.current, approve));
+    },
+    [sendOrWarn, update],
+  );
+
   const hide = useCallback(() => setHiddenId(current.current.vote?.id ?? null), []);
   const show = useCallback(() => setHiddenId(null), []);
   const hidden = model.vote !== null && hiddenId === model.vote.id;
 
   const value = useMemo<PunishVoteApi>(
-    () => ({ ...model, start, pick, hidden, hide, show }),
-    [model, start, pick, hidden, hide, show],
+    () => ({ ...model, start, pick, decide, hidden, hide, show }),
+    [model, start, pick, decide, hidden, hide, show],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 };

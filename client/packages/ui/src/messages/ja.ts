@@ -7,4 +7,6 @@ export const ja: { [K in keyof typeof en]: Message } = {
   name: "名前",
   server: "サーバー",
   client: "クライアント",
+  showMore: "もっと見る",
+  showLess: "閉じる",
 };

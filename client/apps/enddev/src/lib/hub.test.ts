@@ -76,8 +76,20 @@ describe("hub state", () => {
   test("welcome with a bridge id enters hub mode, and sends the name when set", () => {
     const { hub, sent } = setup();
     hub.name = "Alice";
-    hub.welcome("0a1b2c3d");
+    hub.welcome("0a1b2c3d", null, "a".repeat(64));
     expect(hub.bridgeId).toBe("0a1b2c3d");
+    expect(hub.profileRequired).toBe(true);
+    expect(sent).toEqual([{ type: "profile", name: "Alice", description: "" }]);
+  });
+
+  test("a direct welcome with a private ID requires the profile too, without hub features or a channel name", () => {
+    const { hub, sent } = setup();
+    hub.name = "Alice";
+    hub.welcome(null, null, "a".repeat(64));
+    expect(hub.bridgeId).toBeNull();
+    expect(hub.profileRequired).toBe(true);
+    expect(hub.hubName).toBeNull();
+    expect(hub.hubDescription).toBeNull();
     expect(sent).toEqual([{ type: "profile", name: "Alice", description: "" }]);
   });
 
@@ -87,7 +99,7 @@ describe("hub state", () => {
     const hub = new Hub(store);
     hub.attach((message) => sent.push(message), () => null);
     hub.name = "Alice";
-    hub.welcome("0a1b2c3d");
+    hub.welcome("0a1b2c3d", null, "a".repeat(64));
     expect(hub.setDescription("  Likes tasks\r\nand rules  ")).toBe(true);
     expect(sent.at(-1)).toEqual({ type: "profile", name: "Alice", description: "Likes tasks\nand rules" });
     expect(hub.setDescription("x".repeat(201))).toBe(false);
@@ -114,11 +126,24 @@ describe("hub state", () => {
     expect(hub.hubDescription).toBeNull();
   });
 
-  test("welcome without a bridge id stays in direct mode and sends nothing", () => {
+  test("a single channel's welcome: hub features (bridge id), flagged single, without a group name", () => {
+    const { hub, sent } = setup();
+    hub.name = "Alice";
+    hub.welcome("0a1b2c3d", null, "a".repeat(64), null, true);
+    expect(hub.single).toBe(true);
+    expect(hub.bridgeId).toBe("0a1b2c3d");
+    expect(hub.hubName).toBeNull();
+    expect(sent).toEqual([{ type: "profile", name: "Alice", description: "" }]);
+    hub.reset();
+    expect(hub.single).toBe(false);
+  });
+
+  test("a direct welcome from an older server (no private ID) needs no profile and sends nothing", () => {
     const { hub, sent } = setup();
     hub.name = "Alice";
     hub.welcome(null);
     expect(hub.bridgeId).toBeNull();
+    expect(hub.profileRequired).toBe(false);
     expect(sent).toEqual([]);
   });
 

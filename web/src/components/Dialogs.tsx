@@ -44,11 +44,11 @@ const DialogContext = createContext<DialogApi | null>(null);
 const fallbackOf = (req: DialogRequest): unknown => (req.kind === "confirm" ? false : null);
 
 export const INPUT =
-  "h-14 w-full rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
+  "block h-14 w-full min-w-0 appearance-none rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
 
 // INPUT without the fixed height, for multi-line text.
 const TEXTAREA =
-  "block w-full resize-y rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
+  "block max-h-[50dvh] min-h-32 w-full resize-none appearance-none rounded-shape-xl border-2 [field-sizing:content] border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
 
 // Centered card at ≥600px; full-width sheet below that (MD3 compact window). Corners stay round.
 // `fixed inset-0 m-auto` centers the dialog despite preflight's margin reset.
@@ -293,7 +293,7 @@ const ChannelForm = ({
           aria-label={t("dialog.name")}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          className={cx(INPUT, "min-w-0 flex-1")}
+          className={cx(INPUT, "min-[600px]:flex-1")}
         />
         <div role="group" aria-label={t("channel.kind")} className="flex h-14 shrink-0 gap-1 rounded-full bg-surface-container-highest p-1">
           {KIND_OPTIONS.map((option) => {

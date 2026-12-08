@@ -5,6 +5,8 @@ export const en = {
   joinGroup: "Join group",
   joining: "Joining…",
   leaveGroup: "Leave group",
+  joinChannel: "Join channel",
+  leaveChannel: "Leave channel",
   profileRequired: "Name and cover required",
   link: "Link",
   "status.unpaired": "unpaired",

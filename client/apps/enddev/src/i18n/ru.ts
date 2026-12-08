@@ -7,6 +7,8 @@ export const ru: { [K in keyof typeof en]: Message } = {
   joinGroup: "Вступить в группу",
   joining: "Вступление…",
   leaveGroup: "Выйти из группы",
+  joinChannel: "Войти в канал",
+  leaveChannel: "Выйти из канала",
   profileRequired: "Нужны имя и обложка",
   link: "Связь",
   "status.unpaired": "не подключено",

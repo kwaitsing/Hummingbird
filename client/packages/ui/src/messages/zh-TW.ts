@@ -7,4 +7,6 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   name: "名稱",
   server: "伺服器",
   client: "用戶端",
+  showMore: "展開",
+  showLess: "收起",
 };

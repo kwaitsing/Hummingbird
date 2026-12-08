@@ -7,4 +7,6 @@ export const vi: { [K in keyof typeof en]: Message } = {
   name: "Tên",
   server: "máy chủ",
   client: "ứng dụng",
+  showMore: "Xem thêm",
+  showLess: "Thu gọn",
 };
