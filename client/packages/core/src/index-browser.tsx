@@ -38,16 +38,18 @@ import { matchesQuery } from "./search";
 // The index list refreshes this often while the page is visible.
 const POLL_MS = 5000;
 
-/** Shareable http(s) links of a room, for both sides. The server redirects them to the matching app. */
+/** Shareable http(s) links of a room. The server redirects them to the matching app. `slave` is null when the room
+ * came without its device key (a single channel someone else created). */
 export const roomLinks = (index: Pairing, room: IndexRoom) => ({
   master: shareLink(pairingOn(index, "control", room.controllerKey)),
-  slave: shareLink(pairingOn(index, "device", room.deviceKey)),
+  slave: room.deviceKey ? shareLink(pairingOn(index, "device", room.deviceKey)) : null,
 });
 
-// Links of one room for both sides, with a Join action for this app's side.
-const ShareDialog = ({ index, room, onJoin, onClose }: {
+// Links of one room, with a Join action for this app's side when it can join.
+const ShareDialog = ({ index, room, joinable, onJoin, onClose }: {
   index: Pairing;
   room: IndexRoom;
+  joinable: boolean;
   onJoin: () => void;
   onClose: () => void;
 }) => {
@@ -58,10 +60,10 @@ const ShareDialog = ({ index, room, onJoin, onClose }: {
       <div className="flex flex-col gap-5">
         <h2 className="text-2xl font-extrabold break-words">{roomTitle(room) ?? t("indexKindDirect")}</h2>
         <LinkRow label={t("indexMasterLink")} url={links.master} />
-        <LinkRow label={t("indexSlaveLink")} url={links.slave} />
+        {links.slave && <LinkRow label={t("indexSlaveLink")} url={links.slave} />}
         <div className="flex flex-col-reverse gap-3 min-[600px]:flex-row min-[600px]:justify-end">
           <Button variant="text" onClick={onClose}>{t("indexClose")}</Button>
-          <Button onClick={onJoin}>{t("indexJoin")}</Button>
+          {joinable && <Button onClick={onJoin}>{t("indexJoin")}</Button>}
         </div>
       </div>
     </NativeDialog>
@@ -140,6 +142,9 @@ export interface IndexBrowserProps {
   index: Pairing;
   /** Joins a room on this app's side (Master: its control address; Slave: its device address). */
   onJoin: (room: IndexRoom) => void | Promise<void>;
+  /** Whether this app's side can join a room. Default: always (the Master app joins by controller key, which every
+   * room carries). The Slave app needs the device key, which a single channel only has for its creator. */
+  canJoin?: (room: IndexRoom) => boolean;
   /** Called with the index name once it is known, e.g. to label a saved index. */
   onName?: (name: string) => void;
   /** Inside another card (the Slave app's Link card): a plain header and outlined room rows instead of a hero and
@@ -203,7 +208,7 @@ const RoomMeta = ({ room }: { room: IndexRoom }) => {
 
 // One room in the embedded list (outlined row): the room (a single channel: its slave's profile in place of a name) on
 // top, kind, occupancy and actions below, so names keep the full width on phones.
-const RoomRow = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pairing; onShare: () => void; onJoin: () => void }) => {
+const RoomRow = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; index: Pairing; joinable: boolean; onShare: () => void; onJoin: () => void }) => {
   const t = useT();
   const slave = room.kind === "direct" ? room.profiles[0] : undefined;
   return (
@@ -233,7 +238,7 @@ const RoomRow = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pai
         <div className="min-w-0 flex-1"><RoomMeta room={room} /></div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <IconButton icon="link" label={t("indexShare")} onClick={onShare} />
-          <Button onClick={onJoin}>{t("indexJoin")}</Button>
+          {joinable && <Button onClick={onJoin}>{t("indexJoin")}</Button>}
         </div>
       </div>
     </li>
@@ -241,7 +246,7 @@ const RoomRow = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pai
 };
 
 // One room as a card (Master app). A single channel leads with its slave's cover, name and description.
-const RoomCard = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pairing; onShare: () => void; onJoin: () => void }) => {
+const RoomCard = ({ room, index, joinable, onShare, onJoin }: { room: IndexRoom; index: Pairing; joinable: boolean; onShare: () => void; onJoin: () => void }) => {
   const t = useT();
   const slave = room.kind === "direct" ? room.profiles[0] : undefined;
   return (
@@ -272,7 +277,7 @@ const RoomCard = ({ room, index, onShare, onJoin }: { room: IndexRoom; index: Pa
         <Button variant="text" onClick={onShare}>
           <Icon name="link" className="size-5" /> {t("indexShare")}
         </Button>
-        <Button onClick={onJoin}>{t("indexJoin")}</Button>
+        {joinable && <Button onClick={onJoin}>{t("indexJoin")}</Button>}
       </div>
     </Card>
   );
@@ -338,7 +343,7 @@ const RoomSearch = ({ query, onChange }: { query: string; onChange: (query: stri
 
 // An index channel: its listed rooms (refreshed every few seconds), a Create action, and share links for each room.
 // Rooms are temporary: the server deletes one once nobody has been connected to it for a while.
-export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexBrowserProps) => {
+export const IndexBrowser = ({ index, onJoin, canJoin = () => true, onName, embedded = false }: IndexBrowserProps) => {
   const t = useT();
   const toast = useToast();
   const [listing, setListing] = useState<IndexListing | null>(null);
@@ -390,7 +395,7 @@ export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexB
     <>
       {creating && <CreateDialog onCreate={create} onClose={() => setCreating(false)} />}
       {sharing && (
-        <ShareDialog index={index} room={sharing} onJoin={() => join(sharing)} onClose={() => setSharing(null)} />
+        <ShareDialog index={index} room={sharing} joinable={canJoin(sharing)} onJoin={() => join(sharing)} onClose={() => setSharing(null)} />
       )}
     </>
   );
@@ -433,7 +438,7 @@ export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexB
                 {noMatches}
                 <ul aria-label={t("indexRooms")} className="flex flex-col gap-2">
                   {shown.map((room) => (
-                    <RoomRow key={room.id} room={room} index={index} onShare={() => setSharing(room)} onJoin={() => join(room)} />
+                    <RoomRow key={room.id} room={room} index={index} joinable={canJoin(room)} onShare={() => setSharing(room)} onJoin={() => join(room)} />
                   ))}
                 </ul>
               </>
@@ -481,7 +486,7 @@ export const IndexBrowser = ({ index, onJoin, onName, embedded = false }: IndexB
 
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         {shown.map((room) => (
-          <RoomCard key={room.id} room={room} index={index} onShare={() => setSharing(room)} onJoin={() => join(room)} />
+          <RoomCard key={room.id} room={room} index={index} joinable={canJoin(room)} onShare={() => setSharing(room)} onJoin={() => join(room)} />
         ))}
       </div>
       </div>

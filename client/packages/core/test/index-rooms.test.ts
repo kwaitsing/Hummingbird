@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseIndexListing, parseIndexRoom, parseRoomDescription, parseRoomName, roomImageUrl, roomTitle } from "../src/index-rooms";
 import { parsePairingUrl } from "../src/pairing";
+import { roomLinks } from "../src/index-browser";
 
 const room = {
   id: "r1",
@@ -28,6 +29,17 @@ describe("index replies", () => {
     }
     expect(parseIndexListing({ kind: "hub", name: "x", rooms: [] })).toBeNull();
     expect(parseIndexListing({ kind: "index", name: "x", rooms: [{ ...room, deviceKey: 1 }] })).toBeNull();
+    expect(parseIndexRoom({ ...room, deviceKey: "x" })).toBeNull();
+  });
+  test("a listed single channel comes without its slave key, which only its creator gets", () => {
+    const { deviceKey: _, ...listed } = room;
+    const single = parseIndexRoom({ ...listed, name: "", kind: "direct" });
+    expect(single).not.toBeNull();
+    expect(single).not.toHaveProperty("deviceKey");
+    const parsed = parsePairingUrl(`https://example.com/index/${"c".repeat(32)}`, "index");
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(roomLinks(parsed.pairing, single!)).toEqual({ master: `https://example.com/control/${"a".repeat(32)}`, slave: null });
+    expect(roomLinks(parsed.pairing, parseIndexRoom(room)!).slave).toBe(`https://example.com/device/${"b".repeat(32)}`);
   });
   test("slave profiles: parsed, defaulted for older servers, and malformed ones refused", () => {
     const { profiles: _, ...old } = room;

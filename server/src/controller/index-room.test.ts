@@ -211,6 +211,13 @@ describe("index channels", () => {
     const rooms = (await listRooms(index.deviceKey)).rooms;
     const [listedSingle, listedGroup] = rooms;
     expect(listedSingle).toMatchObject({ name: "Alice", slaves: 1, profiles: [{ name: "Alice", description: "Hi" }] });
+    // A single channel's slave key went to its creator only (the create reply); the listing has just the master key.
+    expect(single.deviceKey).toMatch(/^[0-9a-f]{32}$/);
+    expect(listedSingle!.controllerKey).toBe(single.controllerKey);
+    expect(listedSingle).not.toHaveProperty("deviceKey");
+    expect(JSON.stringify(rooms)).not.toContain(String(single.deviceKey));
+    // A group room's join key stays listed: any slave may join it from the index.
+    expect(listedGroup!.deviceKey).toBe(group.deviceKey);
     // The masters see the same name in the welcome and the info route.
     const master = await hello(`/control/${String(single.controllerKey)}`, "master");
     expect(master.welcome.name).toBe("Alice");

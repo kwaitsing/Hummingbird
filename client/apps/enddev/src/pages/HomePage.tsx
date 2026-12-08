@@ -171,12 +171,14 @@ export const HomePage = () => {
     }
   };
 
-  // Joins a room of the index as this slave: its device address, like any pairing link.
+  // Joins a room of the index as this slave: its device address, like any pairing link. A single channel only has
+  // one for whoever created it; the index hides Join for the others (canJoinRoom).
   const joinRoom = async (room: IndexRoom) => {
-    if (!indexPairing) return;
+    if (!indexPairing || !room.deviceKey) return;
     await link.pair(shareLink(pairingOn(indexPairing, "device", room.deviceKey)));
     setBrowsing(false);
   };
+  const canJoinRoom = (room: IndexRoom) => room.deviceKey !== undefined;
 
   const forgetIndex = async () => {
     await links.delete(INDEX_KEY);
@@ -264,7 +266,7 @@ export const HomePage = () => {
           {/* No room yet, but an index is saved: the Link card is the room picker. */}
           {indexPairing && !link.url && !pairing && (
             <>
-              <IndexBrowser index={indexPairing} onJoin={joinRoom} embedded />
+              <IndexBrowser index={indexPairing} onJoin={joinRoom} canJoin={canJoinRoom} embedded />
               <div className="anim-fade-in flex flex-wrap justify-end gap-2 border-t border-outline-variant pt-3">
                 <Button variant="text" onClick={() => setPairing(true)}>{t("indexOtherLink")}</Button>
                 <Button variant="text" onClick={() => void forgetIndex()}>{t("indexForget")}</Button>
@@ -310,7 +312,7 @@ export const HomePage = () => {
                 <h2 className="min-w-0 flex-1 text-2xl font-extrabold">{t("indexSwitchRoom")}</h2>
                 <IconButton icon="close" label={t("close")} onClick={() => setBrowsing(false)} />
               </div>
-              <IndexBrowser index={indexPairing} onJoin={joinRoom} embedded />
+              <IndexBrowser index={indexPairing} onJoin={joinRoom} canJoin={canJoinRoom} embedded />
             </div>
           </NativeDialog>
         )}

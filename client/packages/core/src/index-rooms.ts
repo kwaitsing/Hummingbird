@@ -25,7 +25,8 @@ export interface IndexRoom {
   /** False for a private room: not in the index list, shared by its links only. */
   listed: boolean;
   controllerKey: string;
-  deviceKey: string;
+  /** Slave key. Missing for a single channel in a listing: only the room's creator gets it (in the create reply). */
+  deviceKey?: string;
   /** Connected masters and slaves. */
   masters: number;
   slaves: number;
@@ -86,7 +87,7 @@ export const parseIndexRoom = (value: unknown): IndexRoom | null => {
   if (value.description !== undefined && typeof value.description !== "string") return null;
   const description = typeof value.description === "string" ? value.description : "";
   if (typeof listed !== "boolean" || typeof controllerKey !== "string" || !KEY.test(controllerKey)) return null;
-  if (typeof deviceKey !== "string" || !KEY.test(deviceKey)) return null;
+  if (deviceKey !== undefined && (typeof deviceKey !== "string" || !KEY.test(deviceKey))) return null;
   if (!count(masters) || !count(slaves) || !count(createdAt) || (emptySince !== null && !count(emptySince))) return null;
   if (value.profiles !== undefined && !Array.isArray(value.profiles)) return null;
   const profiles: RoomProfile[] = [];
@@ -95,7 +96,11 @@ export const parseIndexRoom = (value: unknown): IndexRoom | null => {
     if (!profile) return null;
     profiles.push(profile);
   }
-  return { id, name, description, kind, listed, controllerKey, deviceKey, masters, slaves, profiles, createdAt, emptySince };
+  return {
+    id, name, description, kind, listed, controllerKey,
+    ...(typeof deviceKey === "string" ? { deviceKey } : {}),
+    masters, slaves, profiles, createdAt, emptySince,
+  };
 };
 
 /** Validates an index listing, or null. A malformed room fails the whole listing. */

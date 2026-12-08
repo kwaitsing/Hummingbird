@@ -59,6 +59,7 @@ const BridgeView = ({
       <CoverAvatar
         name={bridge.name}
         index={index}
+        grow
         path={bridge.cover
           ? `/api/channels/${encodeURIComponent(channelId)}/bridges/${encodeURIComponent(bridge.id)}/cover?v=${bridge.coverVersion}`
           : null}
@@ -121,14 +122,19 @@ export const DirectSlaveView = ({ channel }: { channel: ChannelState }) => {
 
 // Cover fetched with the bearer token from `path` and shown through an object URL. The URL is
 // revoked when the cover changes or the slave goes away. Falls back to a circular initial.
+// `grow`: fills the left column of BridgeView's wide layout (its own @container ≥ 42rem). Off elsewhere, because the
+// container query would otherwise match whatever card the avatar sits in (e.g. a wide room card inside an index) and
+// blow the avatar up to the full row width.
 const CoverAvatar = ({
   name,
   index,
   path,
+  grow = false,
 }: {
   name: string;
   index: number;
   path: string | null;
+  grow?: boolean;
 }) => {
   const [src, setSrc] = useState<string | null>(null);
   const tone = candyTone(index);
@@ -158,7 +164,13 @@ const CoverAvatar = ({
   }, [path]);
 
   return (
-    <div className={cx("grid size-12 shrink-0 place-items-center overflow-hidden rounded-full text-[15px] font-extrabold @2xl:aspect-square @2xl:size-auto @2xl:basis-full @2xl:text-5xl", src === null && CANDY_SOLID[tone])}>
+    <div
+      className={cx(
+        "grid size-12 shrink-0 place-items-center overflow-hidden rounded-full text-[15px] font-extrabold",
+        grow && "@2xl:aspect-square @2xl:size-auto @2xl:basis-full @2xl:text-5xl",
+        src === null && CANDY_SOLID[tone],
+      )}
+    >
       {src === null ? (
         <span aria-hidden="true">{initial}</span>
       ) : (

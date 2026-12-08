@@ -50,16 +50,18 @@ const slaveProfiles = (channel: Channel) => {
   return roomState ? bridgeViews(roomState).map(({ name, description, cover }) => ({ name, description, cover })) : [];
 };
 
-// A room as an index shows it. The keys are included: the index key already grants creating rooms with any role.
-// A single channel's name is its slave's profile name ("" while it has none).
-export const roomView = (channel: Channel) => ({
+// A room as an index shows it. A single channel's name is its slave's profile name ("" while it has none).
+// The device key of a single channel goes only to whoever created it (the createRoom reply): the listing leaves it
+// out, so other index visitors, masters included, cannot join as its slave or replace the one who is there.
+// A group room's device key is its open join key and stays in the listing.
+export const roomView = (channel: Channel, withDeviceKey: boolean) => ({
   id: channel.id,
   name: channelNameFor(channel),
   description: channel.description,
   kind: channel.kind,
   listed: channel.listed ?? true,
   controllerKey: channel.controllerKey,
-  deviceKey: channel.deviceKey,
+  ...(withDeviceKey ? { deviceKey: channel.deviceKey } : {}),
   ...occupancy(channel),
   profiles: slaveProfiles(channel),
   createdAt: channel.createdAt,
@@ -69,13 +71,17 @@ export const roomView = (channel: Channel) => ({
 export const indexView = (index: Channel) => ({
   name: index.name,
   description: index.description,
-  rooms: channels.temporary(index.id).filter(room => room.listed).map(roomView),
+  rooms: channels
+    .temporary(index.id)
+    .filter(room => room.listed)
+    .map(room => roomView(room, room.kind !== "direct")),
 });
 
 export const createRoom = (index: Channel, name: string, kind: RoomKind, listed: boolean, description = "") => {
   const room = channels.createTemporary(index.id, name, kind, listed, description);
   lastActive.set(room.id, room.createdAt);
-  return roomView(room);
+  // The creator gets every key of the new room.
+  return roomView(room, true);
 };
 
 // Deletes a channel of any kind with everything it owns: sockets (closed with 4002), room state, chastity locks, and
