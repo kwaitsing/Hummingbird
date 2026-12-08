@@ -127,6 +127,32 @@ const helloController = async (controllerKey: string) => {
 };
 
 describe("Hummingbird controller protocol", () => {
+  test("battery changes reach connected masters and survive a master reconnect", async () => {
+    const channel = await api("POST", "/channels", { name: "battery" });
+    const device = await linkDevice(String(channel.deviceKey));
+    const peers = [device];
+    try {
+      device.send({ type: "device.add", id: "toy", protocol: "custom", features: FEATURES, battery: 82 });
+      await device.expect("device.added");
+      const master = await helloController(String(channel.controllerKey));
+      peers.push(master.controller);
+      expect(master.welcome.devices).toMatchObject([{ index: 0, battery: 82 }]);
+      device.send({ type: "device.battery", id: "toy", battery: 160 });
+      device.send({ type: "device.battery", id: "toy", battery: 0 });
+      expect(await master.controller.expect("device.battery")).toEqual({ type: "device.battery", index: 0, battery: 0 });
+      const late = await helloController(String(channel.controllerKey));
+      peers.push(late.controller);
+      expect(late.welcome.devices).toMatchObject([{ index: 0, battery: 0 }]);
+      device.send({ type: "device.battery", id: "toy", battery: null });
+      for (const controller of [master.controller, late.controller]) {
+        expect(await controller.expect("device.battery")).toEqual({ type: "device.battery", index: 0, battery: null });
+      }
+    } finally {
+      for (const peer of peers) peer.close();
+      await api("DELETE", `/channels/${channel.id}`);
+    }
+  });
+
   test("private bridge HTTP IDs isolate slaves from Masters and other slaves", async () => {
     const channel = await api("POST", "/channels", { name: "private bridges", kind: "hub" });
     const peers: Peer[] = [];

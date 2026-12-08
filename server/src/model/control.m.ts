@@ -65,6 +65,7 @@ export const deviceView = (device: Device) => ({
   index: device.index,
   name: device.name,
   bridge: device.link.bridgeId,
+  ...(device.battery !== undefined ? { battery: device.battery } : {}),
   features: device.features,
 });
 

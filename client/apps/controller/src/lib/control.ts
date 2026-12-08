@@ -21,6 +21,8 @@ export interface ControlDevice {
   /** Hub bridge id, or null on a direct channel. */
   bridge: string | null;
   features: ControlFeature[];
+  /** Absent on legacy bridges, null while the slave has no reading. */
+  battery?: number | null;
 }
 export interface Welcome {
   kind: "direct" | "hub";
@@ -38,6 +40,8 @@ export interface Welcome {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isInt = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
+export const isBattery = (value: unknown): value is number | null =>
+  value === null || (isInt(value) && value >= 0 && value <= 100);
 const isRange = (value: unknown): value is [number, number] =>
   Array.isArray(value) && value.length === 2 && isInt(value[0]) && isInt(value[1]) && value[0] <= value[1];
 
@@ -75,7 +79,8 @@ const parseDevice = (value: unknown): ControlDevice | null => {
     if (!feature) return null;
     features.push(feature);
   }
-  return { index: value.index, name: value.name, bridge, features };
+  return { index: value.index, name: value.name, bridge, features,
+    ...(isBattery(value.battery) ? { battery: value.battery } : {}) };
 };
 
 export const parseDevices = (value: unknown): ControlDevice[] | null => {

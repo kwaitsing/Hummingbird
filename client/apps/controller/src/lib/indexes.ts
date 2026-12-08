@@ -1,7 +1,6 @@
 import { collection, newId, parsePairingUrl, type Pairing } from "@hummingbird/core";
 
-// Saved index channels (server docs/INDEX.md). An index lists and creates temporary rooms; joining one saves the room
-// as an ordinary server (lib/servers.ts), so the session pages work unchanged.
+// Saved index channels (server docs/INDEX.md). An index lists and creates temporary rooms.
 export interface SavedIndex {
   id: string;
   /** The index name from the server, or its host until the first listing. */

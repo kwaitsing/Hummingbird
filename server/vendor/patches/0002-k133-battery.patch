@@ -1,0 +1,45 @@
+diff --git a/crates/buttplug_server/src/device/protocol_impl/galaku.rs b/crates/buttplug_server/src/device/protocol_impl/galaku.rs
+index f951ba2f..0a7ce27c 100644
+--- a/crates/buttplug_server/src/device/protocol_impl/galaku.rs
++++ b/crates/buttplug_server/src/device/protocol_impl/galaku.rs
+@@ -323,10 +323,20 @@ impl ProtocolHandler for Galaku {
+             if endpoint != Endpoint::RxBLEBattery {
+               continue;
+             }
++            let level = if device.name() == "K133" {
++              k133_battery_level(&data).ok_or_else(|| {
++                ButtplugDeviceError::ProtocolSpecificError(
++                  "Galaku".to_owned(),
++                  "Invalid K133 battery reply".to_owned(),
++                )
++              })?
++            } else {
++              data[0]
++            };
+             let battery_reading = InputReadingV4::new(
+               device_index,
+               feature_index,
+-              InputTypeReading::Battery(InputValue::new(data[0])),
++              InputTypeReading::Battery(InputValue::new(level)),
+             );
+             Ok(battery_reading)
+           }
+@@ -344,3 +354,18 @@ impl ProtocolHandler for Galaku {
+     .boxed()
+   }
+ }
++
++fn k133_battery_level(packet: &[u8]) -> Option<u8> {
++  let mut decoded = [0u8; 12];
++  if packet.len() != decoded.len() {
++    return None;
++  }
++  decoded[0] = packet[0];
++  for i in 1..decoded.len() {
++    let key = get_tab_key(packet[i - 1] as usize, i) as u8;
++    decoded[i] = packet[i].wrapping_sub(key) ^ packet[0] ^ key;
++  }
++  let checksum = decoded[..11].iter().copied().fold(0u8, u8::wrapping_add);
++  (decoded[1..4] == [0xa0, 0xb1, 1] && decoded[4] <= 100 && checksum == decoded[11])
++    .then_some(decoded[4])
++}

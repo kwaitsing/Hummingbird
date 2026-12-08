@@ -61,11 +61,18 @@ Device = {
   "index": 0,                       // stable for this device while the server runs; unique across a hub
   "name": "Lovense Edge",           // "<bridge name> · <device name>" on a hub
   "bridge": null,                   // hub bridge id, null on a direct channel
+  "battery": 87,                    // optional percentage; null if the slave has no reading
   "features": [ ... ]               // device config v5 feature format, as in device.added below
 }
 ```
 
 `agent` is at most 128 characters; the dashboard lists it.
+
+Slaves that synchronize battery state include `battery` in `device.add` and send
+`{"type":"device.battery","id":"toy","battery":87}` when it changes. The server
+forwards the change to all controllers using the device `index` in place of `id`.
+`welcome` and `devices` include the latest value. Zero is a reading; `null`
+clears it. An absent field means a legacy device or server: controllers can use `input.read`.
 
 ### Devices
 

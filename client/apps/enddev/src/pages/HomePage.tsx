@@ -139,10 +139,12 @@ export const HomePage = () => {
       .then(() => loadSlaveToken().then((token) => { hub.lock.token = token; }, (e) => toast(errorText(e))))
       .then(() => { if (active) return link.restore(); });
     void bridge.initialize().catch((e) => toast(bridgeErrorText(e)));
+    const batteryTimer = setInterval(bridge.refreshBatteries, 60_000);
     const onPageHide = () => link.stopLocal();
     window.addEventListener("pagehide", onPageHide);
     return () => {
       active = false;
+      clearInterval(batteryTimer);
       window.removeEventListener("pagehide", onPageHide);
       link.dispose();
       bridge.change = () => {};

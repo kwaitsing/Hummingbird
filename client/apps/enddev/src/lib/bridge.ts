@@ -84,10 +84,26 @@ export class Bridge {
     this.addedCount++;
     if (this.noToyTimer) { clearTimeout(this.noToyTimer); this.noToyTimer = undefined; }
     this.devices.set(toy.id, device); this.toys = [...this.toys, toy]; this.announce(toy); this.change();
-    const battery = toy.features.find((f) => f.input?.battery?.command.includes("Read"));
-    if (battery) void this.handle({ type: "input.read", id: toy.id, feature: battery.index, input: "battery" });
+    void this.refreshBattery(toy);
   };
-  private announce = (toy: Toy) => this.send({ type: "device.add", id: toy.id, name: toy.name, protocol: "buttplug-wasm", features: toy.features });
+  private polling = new Set<Toy>();
+  private refreshBattery = async (toy: Toy) => {
+    const battery = toy.features.find(f => f.input?.battery?.command.includes("Read"));
+    if (sim || !battery || this.polling.has(toy)) return;
+    this.polling.add(toy);
+    try { await this.handle({ type: "input.read", id: toy.id, feature: battery.index, input: "battery" }); }
+    finally { this.polling.delete(toy); }
+  };
+  refreshBatteries = () => this.toys.forEach(toy => void this.refreshBattery(toy));
+  private updateBattery = (toy: Toy, value: number) => {
+    if (!this.toys.includes(toy)) return;
+    const battery = Number.isInteger(value) && value >= 0 && value <= 100 ? value : undefined;
+    if (toy.battery === battery) return;
+    toy.battery = battery;
+    this.send({ type: "device.battery", id: toy.id, battery: battery ?? null });
+    this.change();
+  };
+  private announce = (toy: Toy) => this.send({ type: "device.add", id: toy.id, name: toy.name, protocol: "buttplug-wasm", features: toy.features, battery: toy.battery ?? null });
   announceAll = () => this.toys.forEach(this.announce);
   initialize = async () => {
     if (sim) {
@@ -154,7 +170,14 @@ export class Bridge {
   private reading = (reading: InputReading) => {
     const entry = [...this.devices].find(([, d]) => d.index === reading.DeviceIndex);
     if (!entry) return;
-    for (const [key, value] of Object.entries(reading.Reading)) this.send({ type: "input.reading", id: entry[0], feature: reading.FeatureIndex, input: snake(key), value: [value.Value] });
+    for (const [key, value] of Object.entries(reading.Reading)) {
+      const input = snake(key);
+      if (input === "battery") {
+        const toy = this.toys.find(candidate => candidate.id === entry[0]);
+        if (toy) this.updateBattery(toy, value.Value);
+      }
+      this.send({ type: "input.reading", id: entry[0], feature: reading.FeatureIndex, input, value: [value.Value] });
+    }
   };
   finishScan = () => { if (!this.scanRequested) return; clearTimeout(this.timer); this.scanRequested = false; this.send({ type: "scan.finished" }); this.change(); };
   scan = async () => {
@@ -251,7 +274,10 @@ export class Bridge {
       if (m.type === "input.read") {
         const value = response.InputReading?.Reading[key]?.Value;
         if (value === undefined) throw new Error("No reading");
-        if (input === "battery") { toy.battery = value; this.change(); }
+        if (input === "battery") {
+          this.updateBattery(toy, value);
+          if (toy.battery !== value) throw new Error("Invalid battery percentage");
+        }
         if (m.req !== undefined) this.send({ type: "input.reading", req: m.req, id, feature, input, value: [value] });
       }
     } catch (error) {

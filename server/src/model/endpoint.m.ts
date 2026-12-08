@@ -5,6 +5,7 @@ import { channels } from "@model/channel.m";
 import { configVersion, resolveDevice, type Feature } from "@model/config.m";
 import { outputTypes } from "@schema/api.s";
 import {
+  broadcastControllers,
   deviceFor,
   deviceKeyFor,
   devicesOf,
@@ -37,6 +38,8 @@ import { bridgeHttpId } from "@model/bridge-access.m";
 const MAX_DEVICES = 32;
 const MAX_FEATURES = 64;
 const MAX_STRING_LENGTH = 128;
+const validBattery = (value: unknown): value is number | null =>
+  value === null || (isInteger(value) && value >= 0 && value <= 100);
 
 const validOutputTypes = new Set<string>(outputTypes);
 
@@ -185,6 +188,7 @@ const handleDeviceAdd = (roomState: Room, link: Link, message: Record<string, un
     name: displayName(link, resolved.name),
     protocol,
     identifier: identifier ?? null,
+    ...(validBattery(message.battery) ? { battery: message.battery } : {}),
     features: resolved.features,
   };
   roomState.devices.set(key, device);
@@ -334,6 +338,14 @@ export const deviceMessage = (channelId: string, socket: Socket, raw: unknown) =
   }
   if (message.type === "device.remove") {
     handleDeviceRemove(roomState, link, socket, message);
+    return;
+  }
+  if (message.type === "device.battery") {
+    const device = typeof message.id === "string" ? deviceFor(roomState, link, message.id) : undefined;
+    if (device?.link === link && validBattery(message.battery) && device.battery !== message.battery) {
+      device.battery = message.battery;
+      broadcastControllers(roomState, { type: "device.battery", index: device.index, battery: device.battery });
+    }
     return;
   }
   if (message.type === "input.reading" || message.type === "input.error") {

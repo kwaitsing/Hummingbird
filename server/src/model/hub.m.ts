@@ -119,6 +119,7 @@ export interface Device {
   name: string;
   protocol: string;
   identifier: string | null;
+  battery?: number | null;
   features: Feature[];
 }
 

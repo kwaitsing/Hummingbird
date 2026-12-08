@@ -3,7 +3,7 @@ let __tla = (async ()=>{
     var e;
     t = async function() {
         if (e == null) {
-            let t = await import("./buttplug_wasm-CNSA80j_.js");
+            let t = await import("./buttplug_wasm-CAOZQpQL.js");
             await t.default(), e = t;
         }
     };

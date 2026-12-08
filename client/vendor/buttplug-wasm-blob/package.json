@@ -1,6 +1,6 @@
 {
   "name": "buttplug-wasm-blob",
-  "version": "3.0.2-hummingbird.1",
+  "version": "3.0.2-hummingbird.2",
   "description": "Buttplug WASM server binary, rebuilt by Hummingbird with extra device profiles (see README.md)",
   "license": "BSD-3-Clause",
   "author": "Nonpolynomial Labs, LLC <kyle@nonpolynomial.com>",

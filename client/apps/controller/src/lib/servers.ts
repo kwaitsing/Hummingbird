@@ -1,4 +1,4 @@
-import { collection, newId, parsePairingUrl } from "@hummingbird/core";
+import { collection, newId, parsePairingUrl, type Pairing } from "@hummingbird/core";
 import { fallbackServerName, fetchServerInfo, withServerName } from "./server-name";
 
 export interface Server {
@@ -11,6 +11,18 @@ export interface Server {
   named?: boolean;
 }
 export const servers = collection<Server>("servers");
+
+// Keep index sessions available for reconnects and browser Back within this page lifetime.
+const indexRooms = new Map<string, Server>();
+export const openIndexRoom = (pairing: Pairing, title: string | null): Server => {
+  const existing = indexRooms.get(pairing.url);
+  if (existing) return existing;
+  const now = Date.now();
+  const room = { id: newId(), name: title ?? fallbackServerName(pairing.host, pairing.key), url: pairing.url, createdAt: now, lastUsed: now };
+  indexRooms.set(pairing.url, room);
+  return room;
+};
+export const findIndexRoom = (id: string) => Array.from(indexRooms.values()).find(room => room.id === id);
 
 /** Stores the server's own name unless the user named it. Re-reads the entry, so concurrent edits are kept. */
 export const applyServerName = async (id: string, name: unknown): Promise<void> => {

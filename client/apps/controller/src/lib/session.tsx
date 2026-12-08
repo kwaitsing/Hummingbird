@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { APP_VERSION, loadServerVersion, useBusyWhile, useWakeLock } from "@hummingbird/core";
 import {
   batteryPercent,
+  isBattery,
   CLOSE_CHANNEL_GONE,
   controlUrl,
   decodeFrame,
@@ -14,7 +15,7 @@ import {
   type ControlDevice,
 } from "./control";
 import { createPlayer } from "./player";
-import { applyServerName, servers, touchServer, type Server } from "./servers";
+import { applyServerName, findIndexRoom, servers, touchServer, type Server } from "./servers";
 import type { Pattern } from "./patterns";
 
 const AGENT = `Hummingbird Master/${APP_VERSION}`;
@@ -213,18 +214,31 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
       }
       for (const index of deviceSentAt.current.keys()) if (!devicesRef.current.has(index)) deviceSentAt.current.delete(index);
       setLevels(old => Object.fromEntries(Object.entries(old).filter(([key]) => keys.has(key))));
-      setBatteries(old => Object.fromEntries(Object.entries(old).filter(([index]) => devicesRef.current.has(Number(index)))));
+      setBatteries(old => {
+        const next: Record<number, number> = {};
+        for (const device of devices) {
+          const value = device.battery === undefined ? old[device.index] : device.battery;
+          if (value != null) next[device.index] = value;
+        }
+        return next;
+      });
       const added = next.filter(target => !knownTargets.has(target.key)).map(target => target.key);
       knownTargets = keys;
       setSelected(old => [...old.filter(key => keys.has(key)), ...added.filter(key => !old.includes(key))]);
     };
     const readBattery = (only?: Set<number>) => {
       for (const device of devicesRef.current.values()) {
+        if (device.battery !== undefined) continue;
         if (only && !only.has(device.index)) continue;
         const battery = batteryOf(device);
         if (!battery) continue;
         void reads.start(req => { send({ type: "input.read", req, index: device.index, feature: battery.feature, input: "battery" }); })
-          .then(([value]) => { if (!disposed && value !== undefined) setBatteries(old => ({ ...old, [device.index]: batteryPercent(value, battery.range) })); })
+          .then(([value]) => {
+            const current = devicesRef.current.get(device.index);
+            if (!disposed && current && current.battery === undefined && value !== undefined) {
+              setBatteries(old => ({ ...old, [device.index]: batteryPercent(value, battery.range) }));
+            }
+          })
           .catch(() => {});
       }
     };
@@ -232,7 +246,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
       clearInterval(ping); ping = undefined;
       clearInterval(batteryTimer); batteryTimer = undefined;
       reads.failAll("Disconnected");
-      player.cancelAll(); clearPending(); devicesRef.current = new Map(); setDetails([]);
+      player.cancelAll(); clearPending(); devicesRef.current = new Map(); setDetails([]); setBatteries({});
     };
     const schedule = () => {
       if (disposed || retry || terminal) return;
@@ -250,7 +264,8 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
     };
 
     const connect = async () => {
-      const saved = await servers.get(id);
+      const room = findIndexRoom(id);
+      const saved = room ?? await servers.get(id);
       if (disposed) return;
       if (!saved) { setNotFound(true); setStatus("disconnected"); return; }
       const url = controlUrl(saved.url);
@@ -277,7 +292,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
           applyDevices(welcome.devices); applyLevels(frame.levels); readBattery();
           batteryTimer = setInterval(() => readBattery(), BATTERY_MS);
           // The channel name becomes the display name unless the user named the server (lib/server-name.ts).
-          void touchServer(id, url, welcome.name).catch(() => {});
+          if (!room) void touchServer(id, url, welcome.name).catch(() => {});
           // Both kinds feed the hub model: a single channel is a hub limited to one slave, without a group name.
           single = welcome.kind === "direct";
           lastWelcome.current = {
@@ -288,6 +303,19 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
           return;
         }
         if (reads.answer(frame)) return;
+        if (frame.type === "device.battery") {
+          const device = typeof frame.index === "number" && devicesRef.current.get(frame.index);
+          const battery = frame.battery;
+          if (device && isBattery(battery)) {
+            device.battery = battery;
+            setBatteries(old => {
+              const next = { ...old };
+              if (battery === null) delete next[device.index]; else next[device.index] = battery;
+              return next;
+            });
+          }
+          return;
+        }
         if (frame.type === "level") { applyLevel(frame); return; }
         if (frame.type === "levels") { applyLevels(frame.levels); return; }
         if (frame.type === "devices") {
@@ -299,9 +327,9 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
           return;
         }
         if (frame.type === "error") console.warn("Server error", frame);
-        if (frame.type === "hub.name") void applyServerName(id, frame.name).catch(() => {});
+        if (!room && frame.type === "hub.name") void applyServerName(id, frame.name).catch(() => {});
         // A single channel is named by its slave: follow her profile name (an unusable or empty one keeps the current).
-        if (single && frame.type === "bridge" && typeof frame.bridge === "object" && frame.bridge !== null) {
+        if (!room && single && frame.type === "bridge" && typeof frame.bridge === "object" && frame.bridge !== null) {
           void applyServerName(id, (frame.bridge as Record<string, unknown>).name).catch(() => {});
         }
         emit(frame);

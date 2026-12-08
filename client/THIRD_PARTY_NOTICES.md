@@ -6,7 +6,7 @@ Hummingbird is licensed under AGPL-3.0 (see `LICENSE`). The packages below are u
 | --- | --- | --- | --- | --- |
 | buttplug | 4.0.2 | BSD-3-Clause | enddev | Local client for the embedded buttplug-wasm 3.x engine (Nonpolynomial Labs, LLC) |
 | buttplug-wasm | 3.0.0 | BSD-3-Clause | enddev | The npm tarball has no LICENSE file; its README states BSD-3-Clause. The text below is the LICENSE shipped with `buttplug` by the same publisher. |
-| buttplug-wasm-blob | 3.0.2-hummingbird.1 | BSD-3-Clause | enddev | Rebuilt from buttplugio/buttplug (commit pinned by `server/vendor/buttplug`) with the device-profile patches in `server/vendor/patches/`; vendored in `vendor/buttplug-wasm-blob` with its LICENSE. Otherwise same as buttplug-wasm: BSD-3-Clause. Contains compiled Rust crates from the Buttplug project, which are BSD-3-Clause too. The crate list is in the upstream Cargo manifests at https://github.com/buttplugio/buttplug (`Cargo.toml` and `Cargo.lock`). |
+| buttplug-wasm-blob | 3.0.2-hummingbird.2 | BSD-3-Clause | enddev | Rebuilt from buttplugio/buttplug (commit pinned by `server/vendor/buttplug`) with the device-profile and protocol patches in `server/vendor/patches/`; vendored in `vendor/buttplug-wasm-blob` with its LICENSE. Otherwise same as buttplug-wasm: BSD-3-Clause. Contains compiled Rust crates from the Buttplug project, which are BSD-3-Clause too. The crate list is in the upstream Cargo manifests at https://github.com/buttplugio/buttplug (`Cargo.toml` and `Cargo.lock`). |
 | jsqr | 1.4.0 | Apache-2.0 | core (QR fallback) | |
 | react, react-dom | 19.3.1 | MIT | all apps | Copyright (c) Meta Platforms, Inc. and affiliates |
 | scheduler | 0.28.0 | MIT | all apps (via react-dom) | Copyright (c) Meta Platforms, Inc. and affiliates |
