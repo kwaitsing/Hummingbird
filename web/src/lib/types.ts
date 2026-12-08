@@ -90,6 +90,8 @@ export interface State {
   config: string;
   version: string;
   channels: ChannelState[];
+  // PUBLIC_URL: origin pairing links are built on. null when unset (the dashboard's own host is used).
+  publicUrl?: string | null;
   // Companion app URLs (CONTROLLER_APP_URL / ENDDEV_APP_URL). null when unset on the server.
   apps: { controller: string | null; enddev: string | null };
 }

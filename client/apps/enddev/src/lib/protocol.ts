@@ -134,6 +134,8 @@ export const parseLinkMessage = (raw: unknown): Wire | null => {
     case "controller":
       if (typeof m.key !== "string" || !CONTROLLER_KEY.test(m.key)) return null;
       if (m.app !== null && (typeof m.app !== "string" || m.app.length > MAX_APP_URL_LENGTH || !isHttpUrl(m.app))) return null;
+      // The server's PUBLIC_URL; absent on older servers.
+      if (m.origin !== undefined && m.origin !== null && (typeof m.origin !== "string" || m.origin.length > MAX_APP_URL_LENGTH || !isHttpUrl(m.origin))) return null;
       break;
     case "ping": case "pong": case "scan.start": case "scan.stop": case "punish.end": case "error": case "device.added": break;
     default: return null;

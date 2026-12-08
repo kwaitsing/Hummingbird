@@ -28,6 +28,7 @@ export const api = new Elysia({ prefix: "/api" })
   .get("/state", () => ({
     ...dashboardState.snapshot(),
     version,
+    publicUrl: env.PUBLIC_URL,
     apps: { controller: env.CONTROLLER_APP_URL, enddev: env.ENDDEV_APP_URL },
   }))
   .post("/channels", ({ body }) => channels.create(body.name, body.kind ?? "direct"), { body: createChannelBody })

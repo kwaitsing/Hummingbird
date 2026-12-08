@@ -10,8 +10,9 @@ const PAIR_PATH = /^\/(control|buttplug|device)\/([0-9a-fA-F]{32})\/?$/;
 
 const first = (value: string | null) => value?.split(",")[0]?.trim() || null;
 
-// The public origin as the browser saw it, through Caddy and any outer proxy.
+// PUBLIC_URL when set, otherwise the public origin as the browser saw it, through Caddy and any outer proxy.
 const publicOrigin = (request: Request, url: URL) => {
+  if (env.PUBLIC_URL) return env.PUBLIC_URL;
   const proto = first(request.headers.get("x-forwarded-proto")) ?? url.protocol.replace(":", "");
   const host = first(request.headers.get("x-forwarded-host")) ?? request.headers.get("host") ?? url.host;
   return `${proto === "https" ? "https" : "http"}://${host}`;

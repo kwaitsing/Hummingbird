@@ -62,6 +62,7 @@ Release bundles (`scripts/release.sh`, see below) do the same with prebuilt imag
 | `ADMIN_TOKEN` | random, logged at startup | Bearer token for `/api` and the dashboard.
 | `PUID` / `PGID` | `1000` | User and group the API container runs as. `./data` must be writable by them. |
 | `DB_PATH` | `./data/hummingbird.sqlite` (image: `/data/hummingbird.sqlite`) | SQLite database file. |
+| `PUBLIC_URL` | unset | Public origin of the server (`http(s)://host[:port]`, no path). All pairing links use it instead of the host the dashboard or app reached the server on. |
 | `CONTROLLER_APP_URL` | unset | Absolute `http(s)` URL of the controller app. Enables the dashboard's QR and open buttons for Controller URLs. |
 | `ENDDEV_APP_URL` | unset | Absolute `http(s)` URL of the end-device app. Enables the dashboard's QR and open buttons for Device URLs. |
 

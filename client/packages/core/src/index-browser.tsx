@@ -8,14 +8,13 @@ import {
   Icon,
   IconButton,
   NativeDialog,
-  QrCode,
   SegmentedButtons,
   Switch,
   TextField,
   useToast,
   cx,
 } from "@hummingbird/ui";
-import { copyText } from "./clipboard";
+import { LinkRow } from "./link-row";
 import {
   createIndexRoom,
   fetchIndex,
@@ -44,24 +43,6 @@ export const roomLinks = (index: Pairing, room: IndexRoom) => ({
   master: shareLink(pairingOn(index, "control", room.controllerKey)),
   slave: shareLink(pairingOn(index, "device", room.deviceKey)),
 });
-
-const LinkRow = ({ label, url }: { label: string; url: string }) => {
-  const t = useT();
-  const toast = useToast();
-  const [qr, setQr] = useState(false);
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 text-sm font-bold text-on-surface-variant">{label}</span>
-        <IconButton icon="qr" label={t("indexShowQr", { name: label })} tonal onClick={() => setQr((open) => !open)} />
-        <IconButton icon="copy" label={t("indexCopy", { name: label })} tonal
-          onClick={() => void copyText(url).then((ok) => toast(t(ok ? "indexCopied" : "indexCopyFailed")))} />
-      </div>
-      <span className="truncate rounded-shape-xl bg-surface-container-lowest px-4 py-3 font-mono text-sm font-semibold">{url}</span>
-      {qr && <QrCode text={url} label={label} className="anim-fade-in" />}
-    </div>
-  );
-};
 
 // Links of one room for both sides, with a Join action for this app's side.
 const ShareDialog = ({ index, room, onJoin, onClose }: {

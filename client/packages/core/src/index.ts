@@ -42,6 +42,7 @@ export {
 } from "./index-rooms";
 export { IndexBrowser, roomLinks, type IndexBrowserProps } from "./index-browser";
 export { copyText } from "./clipboard";
+export { LinkRow } from "./link-row";
 export { foldText, matchesQuery } from "./search";
 export { QrScanner, type QrScannerProps } from "./qr";
 export {

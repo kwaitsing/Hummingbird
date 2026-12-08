@@ -37,12 +37,6 @@ export const useOverflowMenu = () => {
   return { menuOpen, setMenuOpen, menuRef };
 };
 
-// What the QR dialog shows: the deep link when the app URL is configured, otherwise the raw ws URL.
-export interface QrTarget {
-  title: string;
-  value: string;
-}
-
 // `nested`: a room inside its index card. Outlined, and foldable (folded by default).
 export const ChannelCard = ({ channel, detail = false, nested = false }: { channel: ChannelState; detail?: boolean; nested?: boolean }) => {
   const t = useT();
@@ -51,7 +45,6 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
   const bodyId = `channel-body-${channel.id}`;
   const [revealed, setRevealed] = useState(false);
   const { menuOpen, setMenuOpen, menuRef } = useOverflowMenu();
-  const [qr, setQr] = useState<QrTarget | null>(null);
   const actions = useChannelActions();
   const { state } = useStateCtx();
   const controllerApp = state?.apps?.controller ?? null;
@@ -60,11 +53,9 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
 
   const hub = channel.kind === "hub";
   const online = channel.link !== null;
-  const controllerUrl = buildUrl("controller", channel.controllerKey);
-  const deviceUrl = buildUrl("device", channel.deviceKey);
-  // The links themselves open the apps (the server redirects), so the QR codes carry them as they are.
-  const controllerTarget = controllerUrl;
-  const deviceTarget = deviceUrl;
+  const origin = state?.publicUrl;
+  const controllerUrl = buildUrl("controller", channel.controllerKey, origin);
+  const deviceUrl = buildUrl("device", channel.deviceKey, origin);
   // A hub's second URL is the join key that every bridge connects with.
   const controllerLabel = t("channel.masterUrl");
   const deviceLabel = hub ? t("channel.joinUrl") : t("channel.slaveUrl");
@@ -181,20 +172,8 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
 
       {!showBody && (
         <div className="anim-fade-in flex flex-wrap gap-2">
-          <LinkPill
-            label={controllerLabel}
-            copyLabel={t("channel.copyUrl", { name: controllerLabel })}
-            openLabel={t("channel.openMasterApp")}
-            openHref={controllerApp ? controllerTarget : null}
-            onCopy={() => void actions.copy(controllerUrl)}
-          />
-          <LinkPill
-            label={deviceLabel}
-            copyLabel={t("channel.copyUrl", { name: deviceLabel })}
-            openLabel={t("channel.openSlaveApp")}
-            openHref={deviceApp ? deviceTarget : null}
-            onCopy={() => void actions.copy(deviceUrl)}
-          />
+          <LinkPill label={controllerLabel} openLabel={t("channel.openMasterApp")} url={controllerUrl} openable={controllerApp !== null} />
+          <LinkPill label={deviceLabel} openLabel={t("channel.openSlaveApp")} url={deviceUrl} openable={deviceApp !== null} />
         </div>
       )}
 
@@ -207,9 +186,7 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
             url={controllerUrl}
             secret={channel.controllerKey}
             revealed={revealed}
-            openHref={controllerApp ? controllerTarget : null}
-            onQr={() => setQr({ title: controllerLabel, value: controllerTarget })}
-            onCopy={() => void actions.copy(controllerUrl)}
+            openable={controllerApp !== null}
           />
           <UrlRow
             label={deviceLabel}
@@ -217,13 +194,9 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
             url={deviceUrl}
             secret={channel.deviceKey}
             revealed={revealed}
-            openHref={deviceApp ? deviceTarget : null}
-            onQr={() => setQr({ title: deviceLabel, value: deviceTarget })}
-            onCopy={() => void actions.copy(deviceUrl)}
+            openable={deviceApp !== null}
           />
         </div>
-
-        <QrDialog title={qr?.title ?? ""} value={qr?.value ?? null} onClose={() => setQr(null)} />
 
         {channel.controllers.length > 0 && (
           <ul className="flex flex-col gap-1.5">
@@ -264,55 +237,52 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
   );
 };
 
-// Copy/open for one link of a folded room, without showing the URL.
-const LinkPill = ({ label, copyLabel, openLabel, openHref, onCopy }: {
-  label: string;
-  copyLabel: string;
-  openLabel: string;
-  openHref: string | null;
-  onCopy: () => void;
-}) => (
-  <div className="flex items-center gap-0.5 rounded-full bg-surface-container-lowest py-1 pr-1 pl-4">
-    <span className="mr-1 text-sm font-bold text-on-surface-variant">{label}</span>
-    <IconButton icon="copy" label={copyLabel} onClick={onCopy} />
-    {openHref && (
-      <a href={openHref} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel} className={iconButtonClass()}>
-        <Icon name="link" />
-      </a>
-    )}
-  </div>
-);
+// Copy/open for one link of a folded room, without showing the URL. Both act on `url`.
+const LinkPill = ({ label, openLabel, url, openable }: { label: string; openLabel: string; url: string; openable: boolean }) => {
+  const t = useT();
+  const actions = useChannelActions();
+  return (
+    <div className="flex items-center gap-0.5 rounded-full bg-surface-container-lowest py-1 pr-1 pl-4">
+      <span className="mr-1 text-sm font-bold text-on-surface-variant">{label}</span>
+      <IconButton icon="copy" label={t("channel.copyUrl", { name: label })} onClick={() => void actions.copy(url)} />
+      {openable && (
+        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel} className={iconButtonClass()}>
+          <Icon name="link" />
+        </a>
+      )}
+    </div>
+  );
+};
 
+// One link: the displayed `url` (masked until revealed) is exactly what the QR code, open and copy carry.
 export const UrlRow = ({
   label,
   openLabel,
   url,
   secret,
   revealed,
-  openHref,
-  onQr,
-  onCopy,
+  openable,
 }: {
   label: string;
   openLabel: string;
   url: string;
   secret: string;
   revealed: boolean;
-  openHref: string | null;
-  onQr: () => void;
-  onCopy: () => void;
+  openable: boolean;
 }) => {
   const t = useT();
+  const actions = useChannelActions();
+  const [qr, setQr] = useState(false);
   return (
   <div className="flex min-w-0 items-center gap-1 rounded-shape-2xl bg-surface-container-lowest py-1.5 pr-1.5 pl-5">
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="text-xs font-bold text-on-surface-variant">{label}</span>
       <code className="block truncate font-mono text-[13px] font-semibold">{revealed ? url : maskSecret(url, secret)}</code>
     </div>
-    <IconButton icon="qr" label={t("channel.showQr", { name: label })} onClick={onQr} />
-    {openHref && (
+    <IconButton icon="qr" label={t("channel.showQr", { name: label })} onClick={() => setQr(true)} />
+    {openable && (
       <a
-        href={openHref}
+        href={url}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={openLabel}
@@ -322,7 +292,8 @@ export const UrlRow = ({
         <Icon name="link" />
       </a>
     )}
-    <IconButton icon="copy" label={t("channel.copyUrl", { name: label })} onClick={onCopy} />
+    <IconButton icon="copy" label={t("channel.copyUrl", { name: label })} onClick={() => void actions.copy(url)} />
+    <QrDialog title={label} value={qr ? url : null} onClose={() => setQr(false)} />
   </div>
   );
 };

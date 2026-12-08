@@ -24,7 +24,7 @@ A **direct channel** binds one end-device link to any number of controllers; a *
 | `controllerKey` | `ws://<host>/control/<controllerKey>` |
 | `deviceKey` | `ws://<host>/device/<deviceKey>` |
 
-Pairing links are shared as plain `http(s)://<host>/control/<controllerKey>` and `http(s)://<host>/device/<deviceKey>` (dashboard, QR codes, the Slave's "Pair master"). Clients connect to the same path over `ws(s)`. A browser opening a link without a WebSocket upgrade gets `302` to `<CONTROLLER_APP_URL|ENDDEV_APP_URL>/#/pair?url=<encodeURIComponent(link)>`, or a short plain-text hint when that app URL is unset. The key stays out of the server logs (handled before routing). The apps accept the `http(s)`, `ws(s)` and deep-link forms. Links from older versions, `http(s)://<host>/buttplug/<controllerKey>`, still redirect to the controller app, which rewrites them to `/control/`; `/buttplug` no longer accepts WebSocket connections.
+Pairing links are shared as plain `http(s)://<host>/control/<controllerKey>` and `http(s)://<host>/device/<deviceKey>` (dashboard, QR codes, the Slave's "Pair master"); `<host>` is `PUBLIC_URL` when set, otherwise the host the request came in on. Clients connect to the same path over `ws(s)`. A browser opening a link without a WebSocket upgrade gets `302` to `<CONTROLLER_APP_URL|ENDDEV_APP_URL>/#/pair?url=<encodeURIComponent(link)>`, or a short plain-text hint when that app URL is unset. The key stays out of the server logs (handled before routing). The apps accept the `http(s)`, `ws(s)` and deep-link forms. Links from older versions, `http(s)://<host>/buttplug/<controllerKey>`, still redirect to the controller app, which rewrites them to `/control/`; `/buttplug` no longer accepts WebSocket connections.
 
 Unknown key → the upgrade is rejected with HTTP 401.
 On direct channels, only one end-device link is allowed: a new device connection closes the previous one (close code `4000`, reason `replaced`). Hub links coexist; see [HUB.md](HUB.md).
@@ -265,7 +265,7 @@ After the handshake, the device may ask for the controller key of its own channe
 // device → server (only on a ready link; before the welcome it is an invalid handshake, close 4003)
 { "type": "controller.request" }
 // server → device (reply on every request; keys can rotate between requests)
-{ "type": "controller", "key": "<controllerKey>", "app": "https://controller.example.com" }   // app: CONTROLLER_APP_URL, or null when unset
+{ "type": "controller", "key": "<controllerKey>", "app": "https://controller.example.com", "origin": "https://hb.example.com" }   // app: CONTROLLER_APP_URL, origin: PUBLIC_URL; each null when unset
 ```
 
 `key` is the channel's `controllerKey` (32 lowercase hex). A device-key holder can obtain the controller key of its own channel. This is intentional: whoever holds the toy's device link may hand out control of it. `app` is the controller PWA's base URL without a trailing slash, or null when unset. The Slave app shares the plain `http(s)://<server>/control/<key>` link, which the server redirects into the controller app (see Pairing links above). If the channel no longer exists, the request gets no reply.

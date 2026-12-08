@@ -9,7 +9,7 @@ import { sleep as platformSleep, type Sleep } from "../native/platform";
 export const links = collection<string>("link");
 export type LinkStatus = "unpaired" | "connecting" | "linked" | "disconnected" | "replaced";
 export type ControllerLink = { wsUrl: string; link: string };
-type ControllerReply = { key: string; app: string | null };
+type ControllerReply = { key: string; app: string | null; origin: string | null };
 // Settles one pending controller.request with the next controller reply, or with an error.
 type ControllerWaiter = (outcome: ControllerReply | Error) => void;
 const CONTROLLER_TIMEOUT_MS = 5000;
@@ -69,15 +69,21 @@ export class Link {
     this.send({ type: "controller.request" });
   });
   private controllerLink = (deviceUrl: string, reply: ControllerReply): ControllerLink => {
+    // The server's PUBLIC_URL when it has one, otherwise the host this slave is connected to.
     const device = new URL(deviceUrl);
-    const parsed = parsePairingUrl(`${device.protocol}//${device.host}/control/${reply.key}`, "control");
+    const base = reply.origin ?? `${device.protocol}//${device.host}`;
+    const parsed = parsePairingUrl(`${base}/control/${reply.key}`, "control");
     if (!parsed.ok) throw new Error(parsed.reason);
     const wsUrl = parsed.pairing.url;
     // A plain http(s) link: scanned with a phone camera, the server redirects it into the Master app.
     return { wsUrl, link: shareLink(parsed.pairing) };
   };
   private answerController = (m: Wire) => {
-    const reply: ControllerReply = { key: String(m.key), app: typeof m.app === "string" ? m.app : null };
+    const reply: ControllerReply = {
+      key: String(m.key),
+      app: typeof m.app === "string" ? m.app : null,
+      origin: typeof m.origin === "string" ? new URL(m.origin).origin : null,
+    };
     for (const waiter of [...this.controllerWaiters]) waiter(reply);
   };
   private failControllerWaiters = (reason: string) => {

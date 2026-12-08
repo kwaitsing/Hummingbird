@@ -325,7 +325,7 @@ export const deviceMessage = (channelId: string, socket: Socket, raw: unknown) =
     // Device-key holders may invite Masters on both direct and hub channels.
     // Master views expose only public bridge IDs, never Slave HTTP capabilities.
     const channel = channels.get(channelId);
-    if (channel) send(socket, { type: "controller", key: channel.controllerKey, app: env.CONTROLLER_APP_URL });
+    if (channel) send(socket, { type: "controller", key: channel.controllerKey, app: env.CONTROLLER_APP_URL, origin: env.PUBLIC_URL });
     return;
   }
   if (message.type === "scan.finished") {

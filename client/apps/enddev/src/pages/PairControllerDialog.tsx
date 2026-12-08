@@ -1,9 +1,9 @@
-import { NativeDialog, QrCode, Button, Icon, IconButton, useToast } from "@hummingbird/ui";
-import { copyText } from "../lib/clipboard";
+import { LinkRow } from "@hummingbird/core";
+import { NativeDialog, Button, IconButton, useToast } from "@hummingbird/ui";
 import { errorText } from "../lib/hub";
 import { useT } from "../i18n";
 
-// Shows the QR of a controller pairing link, with copy and share. `link` null → closed.
+// Shows a controller pairing link with its QR, copy and share. `link` null → closed.
 export const PairControllerDialog = ({ link, onDismiss }: { link: string | null; onDismiss: () => void }) => {
   const t = useT();
   return (
@@ -17,14 +17,6 @@ const ControllerBody = ({ link, onClose }: { link: string; onClose: () => void }
   const t = useT();
   const toast = useToast();
   const canShare = typeof navigator.share === "function";
-
-  const copy = async () => {
-    try {
-      toast((await copyText(link)) ? t("copied") : t("copyFailed"));
-    } catch (error) {
-      toast(errorText(error));
-    }
-  };
 
   const share = async () => {
     try {
@@ -42,17 +34,13 @@ const ControllerBody = ({ link, onClose }: { link: string; onClose: () => void }
         <h2 className="text-2xl font-extrabold break-words">{t("pairMaster")}</h2>
         <IconButton icon="close" label={t("close")} onClick={onClose} />
       </div>
-      <QrCode text={link} label={t("master")} />
-      <div className="flex flex-col gap-3">
-        <Button variant="tonal" block onClick={() => void copy()}>
-          <Icon name="copy" className="size-5" /> {t("copy")}
+      {/* The QR, copy and share all carry the link shown. */}
+      <LinkRow label={t("master")} url={link} defaultQr />
+      {canShare && (
+        <Button variant="tonal" block onClick={() => void share()}>
+          {t("share")}
         </Button>
-        {canShare && (
-          <Button variant="tonal" block onClick={() => void share()}>
-            {t("share")}
-          </Button>
-        )}
-      </div>
+      )}
     </div>
   );
 };

@@ -87,6 +87,7 @@ interface State {
   config: string;        // device config version, e.g. "5.57"
   version: string;       // server version, e.g. "sharon@b01"
   channels: ChannelState[];
+  publicUrl: string | null;     // PUBLIC_URL origin that pairing links are built on, null when unset (use the page's host)
   apps: {
     controller: string | null;  // CONTROLLER_APP_URL (no trailing slash), null when unset
     enddev: string | null;      // ENDDEV_APP_URL (no trailing slash), null when unset

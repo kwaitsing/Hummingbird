@@ -1,9 +1,8 @@
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router";
-import { ChannelCard, MenuItem, UrlRow, useOverflowMenu, type QrTarget } from "./ChannelCard";
+import { ChannelCard, MenuItem, UrlRow, useOverflowMenu } from "./ChannelCard";
 import { Chip } from "./Chip";
 import { IconButton } from "./IconButton";
-import { QrDialog } from "./QrDialog";
 import { useChannelActions } from "../hooks/useChannelActions";
 import { appLink, buildUrl } from "../lib/urls";
 import { useStateCtx } from "../lib/state";
@@ -74,12 +73,11 @@ export const IndexCard = ({ channel, rooms, detail = false }: { channel: Channel
   const t = useT();
   const [revealed, setRevealed] = useState(false);
   const { menuOpen, setMenuOpen, menuRef } = useOverflowMenu();
-  const [qr, setQr] = useState<QrTarget | null>(null);
   const actions = useChannelActions();
   const { state } = useStateCtx();
   const controllerApp = state?.apps?.controller ?? null;
   const deviceApp = state?.apps?.enddev ?? null;
-  const url = buildUrl("index", channel.deviceKey);
+  const url = buildUrl("index", channel.deviceKey, state?.publicUrl);
   const label = t("index.url");
 
   const pick = (action: () => void) => () => {
@@ -129,26 +127,23 @@ export const IndexCard = ({ channel, rooms, detail = false }: { channel: Channel
         </p>
       )}
 
-      {/* One index link serves both sides, so the server can't redirect it to an app: each side gets a row whose QR,
-          copy and open go through its app's deep link. Without app URLs there is only the plain link. */}
+      {/* One index link serves both sides, so the server can't redirect it to an app: each side gets a row showing its
+          app's deep link, which the row's QR, copy and open carry. Without app URLs there is only the plain link. */}
       {controllerApp || deviceApp ? (
         <div className="flex flex-col gap-2.5">
           {([
             [t("channel.masterUrl"), t("channel.openMasterApp"), controllerApp],
             [t("channel.slaveUrl"), t("channel.openSlaveApp"), deviceApp],
           ] as const).map(([rowLabel, openLabel, app]) => {
-            const target = app ? appLink(app, url) : url;
             return (
               <UrlRow
                 key={rowLabel}
                 label={rowLabel}
                 openLabel={openLabel}
-                url={url}
+                url={app ? appLink(app, url) : url}
                 secret={channel.deviceKey}
                 revealed={revealed}
-                openHref={app ? target : null}
-                onQr={() => setQr({ title: rowLabel, value: target })}
-                onCopy={() => void actions.copy(target)}
+                openable={app !== null}
               />
             );
           })}
@@ -160,13 +155,9 @@ export const IndexCard = ({ channel, rooms, detail = false }: { channel: Channel
           url={url}
           secret={channel.deviceKey}
           revealed={revealed}
-          openHref={null}
-          onQr={() => setQr({ title: label, value: url })}
-          onCopy={() => void actions.copy(url)}
+          openable={false}
         />
       )}
-
-      <QrDialog title={qr?.title ?? ""} value={qr?.value ?? null} onClose={() => setQr(null)} />
 
       <RoomsSection rooms={rooms} />
     </article>

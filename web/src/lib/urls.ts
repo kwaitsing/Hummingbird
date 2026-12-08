@@ -1,10 +1,11 @@
 export type EndpointKind = "controller" | "device" | "index";
 
-// Plain http(s) link on the current host. Opened in a browser, the server redirects to the matching app;
-// the apps connect to the same path over ws(s).
-export function buildUrl(kind: EndpointKind, key: string): string {
-  const scheme = location.protocol === "https:" ? "https:" : "http:";
+// Plain http(s) link on `origin` (the server's PUBLIC_URL), or on the dashboard's own host when it is unset. Opened
+// in a browser, the server redirects to the matching app; the apps connect to the same path over ws(s).
+export function buildUrl(kind: EndpointKind, key: string, origin?: string | null): string {
   const path = kind === "controller" ? "control" : kind;
+  if (origin) return `${origin.replace(/\/$/, "")}/${path}/${key}`;
+  const scheme = location.protocol === "https:" ? "https:" : "http:";
   return `${scheme}//${location.host}/${path}/${key}`;
 }
 

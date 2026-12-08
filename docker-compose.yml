@@ -11,6 +11,8 @@ services:
       PORT: 3000
       # Read from the shell or .env (interpolation). Empty ADMIN_TOKEN → the server generates one.
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      # Optional public origin of this server; pairing links use it instead of the request's host. Empty → request host.
+      PUBLIC_URL: ${PUBLIC_URL:-}
       # Optional companion app URLs (shown as QR/open links in the dashboard). Empty → not configured.
       CONTROLLER_APP_URL: ${CONTROLLER_APP_URL:-}
       ENDDEV_APP_URL: ${ENDDEV_APP_URL:-}
