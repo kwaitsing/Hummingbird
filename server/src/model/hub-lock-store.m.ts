@@ -66,6 +66,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS slave_marks (
   channel_id TEXT NOT NULL, slave TEXT NOT NULL, open_requests INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (channel_id, slave)
 )`);
+// Temporary rooms of index channels live in memory only, so after a restart their locks and marks belong to no
+// channel. Drop them at startup, before any unlock timer is re-armed.
+db.exec("DELETE FROM chastity_locks WHERE channel_id NOT IN (SELECT id FROM channels)");
+db.exec("DELETE FROM slave_marks WHERE channel_id NOT IN (SELECT id FROM channels)");
 
 const lockColumns = `channel_id AS channelId, slave, state, locked_until AS until, duration_seconds AS duration,
   countdown_visible AS visible, early_open AS earlyOpen, open_reason AS reason, photo, photo_type AS photoType,

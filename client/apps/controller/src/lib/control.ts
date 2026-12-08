@@ -30,6 +30,8 @@ export interface Welcome {
   bridges?: unknown;
   /** The channel (hub) name set on the server dashboard. Absent when the server did not send one (older servers send it for hubs only). */
   name?: string;
+  /** The hub description set on the server dashboard ("" when none). Hub channels only; older servers omit it. */
+  description?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -98,6 +100,7 @@ export const parseWelcome = (frame: Record<string, unknown>): Welcome | null => 
     devices,
     ...(frame.kind === "hub" ? { bridges: frame.bridges } : {}),
     ...(typeof frame.name === "string" ? { name: frame.name } : {}),
+    ...(frame.kind === "hub" && typeof frame.description === "string" ? { description: frame.description } : {}),
   };
 };
 

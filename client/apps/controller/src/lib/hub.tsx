@@ -24,6 +24,8 @@ export interface HubApi {
   controller: string | null;
   /** Hub name from the server dashboard; null until known. */
   name: string | null;
+  /** Hub description from the server dashboard; null until known, "" when none. */
+  description: string | null;
   bridges: HubBridge[];
   requests: Record<string, HubRequest>;
   imageUrl: (path: string) => string;
@@ -115,7 +117,7 @@ export const HubProvider = ({ children }: { children: ReactNode }) => {
 
   const value = useMemo<HubApi>(
     () => ({
-      mode, connected, controller: model.controller, name: model.name, bridges: model.bridges, requests: model.requests,
+      mode, connected, controller: model.controller, name: model.name, description: model.description, bridges: model.bridges, requests: model.requests,
       imageUrl, requestPhoto, vote, tasks: model.tasks, proposeTask,
     }),
     [mode, connected, model, imageUrl, requestPhoto, vote, proposeTask],

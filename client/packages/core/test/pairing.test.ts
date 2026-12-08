@@ -67,3 +67,25 @@ describe("pairing URLs", () => {
     expect(readDeepLink("#/pair?other=1")).toBeNull();
   });
 });
+
+describe("index links", () => {
+  test("parse as their own kind and give the room addresses on the same server", async () => {
+    const { pairingOn } = await import("../src/pairing");
+    const result = parsePairingUrl(`https://example.com/index/${key}`);
+    expect(result.ok && result.pairing).toEqual({ kind: "index", url: `wss://example.com/index/${key}`, host: "example.com", key });
+    if (!result.ok) return;
+    expect(shareLink(result.pairing)).toBe(`https://example.com/index/${key}`);
+    const room = "0".repeat(32);
+    expect(pairingOn(result.pairing, "control", room).url).toBe(`wss://example.com/control/${room}`);
+    expect(pairingOn(result.pairing, "device", room).url).toBe(`wss://example.com/device/${room}`);
+    expect(() => pairingOn(result.pairing, "device", "nope")).toThrow();
+  });
+  test("are refused where a room address is expected, and vice versa", () => {
+    const index = parsePairingUrl(`http://h/index/${key}`, "device");
+    expect(index.ok).toBe(false);
+    if (!index.ok) expect(index.reason).toContain("index link");
+    const device = parsePairingUrl(`http://h/device/${key}`, "index");
+    expect(device.ok).toBe(false);
+    if (!device.ok) expect(device.reason).toBe("This is not an index link");
+  });
+});

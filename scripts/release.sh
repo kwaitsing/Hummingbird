@@ -8,6 +8,8 @@
 # Optional: jq (exact package.json parsing, sed fallback without it) and pigz (parallel gzip, gzip otherwise).
 # Any failed step exits non-zero.
 # Output: <out>/hummingbird-<version>.tar.gz and a .sha256 next to it (overwritten until the version is bumped).
+# The archive holds a single hummingbird-<codename>/ folder (no build number), so every update extracts over
+# the same deployment directory.
 # Versions are <codename>@bNN from package.json; tags and file names use "-" instead of "@" (tags cannot contain "@").
 set -Eeuo pipefail
 
@@ -19,6 +21,7 @@ OUT="$ROOT/release"
 STAGE=""      # staging dir (mktemp), removed on exit
 PACKING=0     # set once tar starts; only then is a partial archive from this run removed
 ARCHIVE=""
+ARCHIVE_NAME=""
 FOLDER=""
 
 die() {
@@ -247,8 +250,11 @@ main() {
   done
 
   # Same version, same file name: rebuilding without a bump overwrites the previous bundle.
-  FOLDER="hummingbird-$(tag_of "$serverVersion")"
-  ARCHIVE="$OUT/$FOLDER.tar.gz"
+  # The folder inside the archive carries only the codename (hummingbird-<codename>/), so extracting a
+  # newer build over an existing deployment updates it in place (.env and data/ are not in the bundle).
+  FOLDER="hummingbird-${serverVersion%@*}"
+  ARCHIVE_NAME="hummingbird-$(tag_of "$serverVersion").tar.gz"
+  ARCHIVE="$OUT/$ARCHIVE_NAME"
   mkdir -p -- "$OUT"
   STAGE=$(mktemp -d "$OUT/.staging.XXXXXX")
   BUNDLE="$STAGE/$FOLDER"
@@ -407,7 +413,7 @@ EOF
   printf '$ tar -cf - -C %s %s | %s\n' "$STAGE" "$FOLDER" "${COMPRESS[*]}"
   tar -cf - -C "$STAGE" "$FOLDER" | "${COMPRESS[@]}" > "$ARCHIVE"
 
-  (cd -- "$OUT" && sha256sum -- "$FOLDER.tar.gz" > "$FOLDER.tar.gz.sha256")
+  (cd -- "$OUT" && sha256sum -- "$ARCHIVE_NAME" > "$ARCHIVE_NAME.sha256")
   local digest _
   read -r digest _ < "$ARCHIVE.sha256"
   local size mib

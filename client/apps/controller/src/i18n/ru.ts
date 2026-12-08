@@ -26,6 +26,11 @@ export const ru: { [K in keyof typeof en]: Message } = {
   "home.scanQr": "Сканировать QR",
   "home.invalidUrl": "Неверный адрес",
   "home.nameAuto": "Автоматически: имя сервера",
+  "index.saved": "Индексы",
+  "index.servers": "Серверы",
+  "index.subtitle": "Индекс · {host}",
+  "index.delete": "Удалить индекс?",
+  "index.notFound": "Индекс не найден",
 
   "session.notFound": "Не найдено",
   "session.unavailable": "Недоступно",
@@ -45,6 +50,7 @@ export const ru: { [K in keyof typeof en]: Message } = {
   "session.stopAll": "Остановить всё",
   "session.battery": "Батарея {percent}%",
   "session.group": "Группа",
+  "session.groupDescription": "Описание группы",
   "session.punishedNow": "Под наказанием",
   // Punishment vote
   "punishVote.start": "Голосовать за наказание",
@@ -86,6 +92,7 @@ export const ru: { [K in keyof typeof en]: Message } = {
   "output.Led": "Подсветка {n}",
 
   "hub.cover": "Обложка {name}",
+  "hub.description": "Описание раба",
   "hub.control": "Управлять: {name}",
   "hub.devices": {
     one: "{count} устройство",

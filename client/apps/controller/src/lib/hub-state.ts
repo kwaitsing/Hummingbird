@@ -11,6 +11,8 @@ export interface HubDevice { index: number; name: string }
 export interface HubBridge {
   id: string;
   name: string;
+  /** Profile description chosen by the slave ("" when none). Optional so older fixtures and servers still fit. */
+  description?: string;
   /** URL path with ?v=<n>, relative to the server origin. */
   cover: string | null;
   devices: HubDevice[];
@@ -76,14 +78,17 @@ export interface HubModel {
   controller: string | null;
   /** Hub name from the server dashboard. Null before the welcome or when the server does not send it. */
   name: string | null;
+  /** Hub description from the server dashboard ("" when none). Null before the welcome or from older servers. */
+  description: string | null;
   bridges: HubBridge[];
   requests: Record<string, HubRequest>;
   tasks: Record<string, HubTask>;
 }
 
 export type HubEvent =
-  | { type: "hub"; controller: string; bridges: HubBridge[]; name?: string }
-  | { type: "hub.name"; name: string }
+  | { type: "hub"; controller: string; bridges: HubBridge[]; name?: string; description?: string }
+  // Sent when the hub's name or description changes; older servers omit `description`.
+  | { type: "hub.name"; name: string; description?: string }
   | { type: "bridge"; bridge: HubBridge }
   | { type: "bridge.removed"; id: string }
   | { type: "photo.requested"; request: string; bridge: string; by: string; seconds: number; deadline: number }
@@ -127,9 +132,11 @@ const parseBridge = (value: unknown): HubBridge | null => {
     if (device === null) return null;
     devices.push(device);
   }
+  if (value.description !== undefined && typeof value.description !== "string") return null;
   return {
     id,
     name,
+    ...(typeof value.description === "string" ? { description: value.description } : {}),
     cover,
     devices,
     punishing,
@@ -205,11 +212,16 @@ export const parseHubMessage = (raw: unknown): HubEvent | null => {
       const controller = text(data.controller);
       const bridges = parseBridges(data.bridges);
       const name = text(data.name);
-      return controller === null || bridges === null ? null : { type: "hub", controller, bridges, ...(name === null ? {} : { name }) };
+      const description = text(data.description);
+      return controller === null || bridges === null
+        ? null
+        : { type: "hub", controller, bridges, ...(name === null ? {} : { name }), ...(description === null ? {} : { description }) };
     }
     case "hub.name": {
       const name = text(data.name);
-      return name === null ? null : { type: "hub.name", name };
+      const description = text(data.description);
+      if (name === null || (data.description !== undefined && description === null)) return null;
+      return { type: "hub.name", name, ...(description === null ? {} : { description }) };
     }
     case "bridge": {
       const bridge = parseBridge(data.bridge);
@@ -294,7 +306,7 @@ export const parseHubMessage = (raw: unknown): HubEvent | null => {
   }
 };
 
-export const emptyModel = (): HubModel => ({ controller: null, name: null, bridges: [], requests: {}, tasks: {} });
+export const emptyModel = (): HubModel => ({ controller: null, name: null, description: null, bridges: [], requests: {}, tasks: {} });
 
 const patchRequest = (model: HubModel, id: string, patch: (request: HubRequest) => HubRequest): HubModel => {
   const current = model.requests[id];
@@ -313,9 +325,16 @@ const applyEvent = (model: HubModel, event: HubEvent, now: number): HubModel => 
   switch (event.type) {
     case "hub":
       // Tasks follow the welcome in their own `tasks` frame.
-      return { controller: event.controller, name: event.name ?? null, bridges: event.bridges, requests: {}, tasks: {} };
+      return {
+        controller: event.controller,
+        name: event.name ?? null,
+        description: event.description ?? null,
+        bridges: event.bridges,
+        requests: {},
+        tasks: {},
+      };
     case "hub.name":
-      return { ...model, name: event.name };
+      return { ...model, name: event.name, ...(event.description === undefined ? {} : { description: event.description }) };
     case "bridge": {
       const exists = model.bridges.some((bridge) => bridge.id === event.bridge.id);
       const bridges = exists

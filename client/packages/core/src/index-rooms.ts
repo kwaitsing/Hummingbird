@@ -1,0 +1,133 @@
+import { shareLink, type Pairing } from "./pairing";
+
+// Index channels (server docs/INDEX.md): one shared key lists the index's rooms and creates temporary ones, over plain
+// HTTP. Each room is an ordinary hub or direct channel with its own Master (control) and Slave (device) keys; the apps
+// join it through those, like through any pairing link. Rooms are deleted once nobody has been connected for a while.
+
+export type RoomKind = "hub" | "direct";
+
+export interface IndexRoom {
+  id: string;
+  name: string;
+  /** "" when none (always "" for single channels and from older servers). */
+  description: string;
+  kind: RoomKind;
+  /** False for a private room: not in the index list, shared by its links only. */
+  listed: boolean;
+  controllerKey: string;
+  deviceKey: string;
+  /** Connected masters and slaves. */
+  masters: number;
+  slaves: number;
+  createdAt: number;
+  /** Since when nobody has been connected (ms), or null while someone is. */
+  emptySince: number | null;
+}
+
+export interface IndexListing {
+  name: string;
+  description: string;
+  rooms: IndexRoom[];
+}
+
+export interface NewRoom {
+  name: string;
+  kind: RoomKind;
+  private: boolean;
+  /** Group rooms only. */
+  description?: string;
+}
+
+/** Room names: 1–64 code points after trimming, one line (the server's rule). */
+export const ROOM_NAME_MAX = 64;
+export const parseRoomName = (value: string): string | null => {
+  const name = value.trim();
+  const length = Array.from(name).length;
+  return length >= 1 && length <= ROOM_NAME_MAX && !/[\u0000-\u001F\u007F]/.test(name) ? name : null;
+};
+
+/** Room descriptions (group rooms): trimmed, CRLF/CR become LF, at most 500 code points (the server's rule). */
+export const ROOM_DESCRIPTION_MAX = 500;
+export const parseRoomDescription = (value: string): string | null => {
+  const text = value.replace(/\r\n?/g, "\n").trim();
+  if (/[\u0000-\u0008\u000B-\u001F\u007F]/.test(text)) return null;
+  return Array.from(text).length <= ROOM_DESCRIPTION_MAX ? text : null;
+};
+
+const KEY = /^[0-9a-f]{32}$/;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/** Validates one room from the server, or null. */
+export const parseIndexRoom = (value: unknown): IndexRoom | null => {
+  if (!isRecord(value)) return null;
+  const { id, name, kind, listed, controllerKey, deviceKey, masters, slaves, createdAt, emptySince } = value;
+  if (typeof id !== "string" || typeof name !== "string" || (kind !== "hub" && kind !== "direct")) return null;
+  if (value.description !== undefined && typeof value.description !== "string") return null;
+  const description = typeof value.description === "string" ? value.description : "";
+  if (typeof listed !== "boolean" || typeof controllerKey !== "string" || !KEY.test(controllerKey)) return null;
+  if (typeof deviceKey !== "string" || !KEY.test(deviceKey)) return null;
+  if (!count(masters) || !count(slaves) || !count(createdAt) || (emptySince !== null && !count(emptySince))) return null;
+  return { id, name, description, kind, listed, controllerKey, deviceKey, masters, slaves, createdAt, emptySince };
+};
+
+/** Validates an index listing, or null. A malformed room fails the whole listing. */
+export const parseIndexListing = (value: unknown): IndexListing | null => {
+  if (!isRecord(value) || value.kind !== "index" || typeof value.name !== "string" || !Array.isArray(value.rooms)) return null;
+  const description = typeof value.description === "string" ? value.description : "";
+  const rooms: IndexRoom[] = [];
+  for (const entry of value.rooms) {
+    const room = parseIndexRoom(entry);
+    if (!room) return null;
+    rooms.push(room);
+  }
+  return { name: value.name, description, rooms };
+};
+
+/** Thrown by fetchIndex and createIndexRoom. `status` is the HTTP status, or 0 when the server was not reached. */
+export class IndexError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+const errorOf = async (response: Response) => {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    if (typeof body.error === "string") return new IndexError(body.error, response.status);
+  } catch {
+    // Not JSON.
+  }
+  return new IndexError(`HTTP ${response.status}`, response.status);
+};
+
+const request = async (url: string, init?: RequestInit) => {
+  try {
+    return await fetch(url, { cache: "no-store", ...init });
+  } catch (error) {
+    throw new IndexError(error instanceof Error ? error.message : String(error), 0);
+  }
+};
+
+/** Lists the index's listed rooms. A 401 means the index is gone or its key was rotated. */
+export const fetchIndex = async (index: Pairing): Promise<IndexListing> => {
+  const response = await request(shareLink(index), { headers: { accept: "application/json" } });
+  if (!response.ok) throw await errorOf(response);
+  const listing = parseIndexListing(await response.json());
+  if (!listing) throw new IndexError("Unexpected reply", response.status);
+  return listing;
+};
+
+/** Creates a temporary room and returns it with its keys. */
+export const createIndexRoom = async (index: Pairing, room: NewRoom): Promise<IndexRoom> => {
+  const response = await request(`${shareLink(index)}/rooms`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(room),
+  });
+  if (!response.ok) throw await errorOf(response);
+  const created = parseIndexRoom(await response.json());
+  if (!created) throw new IndexError("Unexpected reply", response.status);
+  return created;
+};

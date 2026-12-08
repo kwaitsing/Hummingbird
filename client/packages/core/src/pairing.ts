@@ -4,11 +4,12 @@ import { t, type MessageKey } from "./messages";
 // to the right app) and accepted in WebSocket form too:
 //   https://host/control/<32 hex>   (or wss://)  Master → server (Hummingbird controller protocol)
 //   https://host/device/<32 hex>    (or wss://)  Slave → server (Hummingbird device protocol)
+//   https://host/index/<32 hex>     (or wss://)  index channel: lists and creates temporary rooms over HTTP (both apps)
 // Older Master links use /buttplug/<key>; they are accepted and rewritten to /control/<key>.
 // http(s) maps to ws(s); Pairing.url is always the WebSocket form used to connect.
 // The key is the credential; keep it out of logs and UI (use redactPairing for display).
 
-export type PairingKind = "control" | "device";
+export type PairingKind = "control" | "device" | "index";
 
 export interface Pairing {
   kind: PairingKind;
@@ -22,7 +23,7 @@ export interface Pairing {
 export type PairingResult = { ok: true; pairing: Pairing } | { ok: false; reason: string };
 
 const KEY_PATTERN = /^[0-9a-f]{32}$/i;
-const PATH_PATTERN = /^\/(control|buttplug|device)\/([^/]+)\/?$/;
+const PATH_PATTERN = /^\/(control|buttplug|device|index)\/([^/]+)\/?$/;
 const DEEP_LINK_PREFIX = "#/pair?";
 
 // `reason` is translated to the current locale when the result is created.
@@ -53,10 +54,14 @@ const parseAddress = (input: string, expected: PairingKind | undefined, allowDee
 
   const match = PATH_PATTERN.exec(url.pathname);
   if (!match) return fail("badPath");
-  const kind: PairingKind = match[1] === "device" ? "device" : "control";
+  const kind: PairingKind = match[1] === "device" || match[1] === "index" ? match[1] : "control";
   const key = (match[2] ?? "").toLowerCase();
   if (!KEY_PATTERN.test(key)) return fail("badKey");
-  if (expected !== undefined && expected !== kind) return fail(kind === "control" ? "masterNotSlave" : "slaveNotMaster");
+  if (expected !== undefined && expected !== kind) {
+    if (kind === "index") return fail("isIndex");
+    if (expected === "index") return fail("notIndex");
+    return fail(kind === "control" ? "masterNotSlave" : "slaveNotMaster");
+  }
 
   return {
     ok: true,
@@ -67,6 +72,14 @@ const parseAddress = (input: string, expected: PairingKind | undefined, allowDee
       key,
     },
   };
+};
+
+// The pairing of another endpoint on the same server, e.g. a room's /control or /device address from an index.
+// Keeps the scheme (ws/wss) and host of `base`. `key` must be 32 hex characters.
+export const pairingOn = (base: Pairing, kind: PairingKind, key: string): Pairing => {
+  const result = parseAddress(`${base.url.startsWith("wss:") ? "wss:" : "ws:"}//${base.host}/${kind}/${key}`, kind, false);
+  if (!result.ok) throw new Error(result.reason);
+  return result.pairing;
 };
 
 // Builds a deep link that opens (or pre-fills) the app at `#/pair?url=…`. The fragment is never sent to a server.

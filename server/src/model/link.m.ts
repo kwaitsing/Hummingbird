@@ -35,6 +35,7 @@ export const attachLink = (roomState: Room, socket: Socket, isHub: boolean) => {
     timer: undefined,
     bridgeId,
     name: bridgeId === null ? "" : `Slave ${bridgeId}`,
+    description: "",
     profileSet: false,
     cover: null,
     coverVersion: 0,

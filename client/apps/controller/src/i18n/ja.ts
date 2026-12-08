@@ -26,6 +26,11 @@ export const ja: { [K in keyof typeof en]: Message } = {
   "home.scanQr": "QR をスキャン",
   "home.invalidUrl": "URL が無効です",
   "home.nameAuto": "自動：サーバーの名前",
+  "index.saved": "インデックス",
+  "index.servers": "サーバー",
+  "index.subtitle": "インデックス · {host}",
+  "index.delete": "インデックスを削除しますか？",
+  "index.notFound": "インデックスが見つかりません",
 
   "session.notFound": "見つかりません",
   "session.unavailable": "利用できません",
@@ -45,6 +50,7 @@ export const ja: { [K in keyof typeof en]: Message } = {
   "session.stopAll": "すべて停止",
   "session.battery": "バッテリー {percent}%",
   "session.group": "グループ",
+  "session.groupDescription": "グループの説明",
   "session.punishedNow": "お仕置き中",
   // Punishment vote
   "punishVote.start": "お仕置きを投票",
@@ -86,6 +92,7 @@ export const ja: { [K in keyof typeof en]: Message } = {
   "output.Led": "ライト {n}",
 
   "hub.cover": "{name} のカバー",
+  "hub.description": "奴隷の自己紹介",
   "hub.control": "{name} を操作",
   "hub.devices": "{count} 台のデバイス",
   "hub.voting": "投票中",

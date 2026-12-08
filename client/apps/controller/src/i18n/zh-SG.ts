@@ -26,6 +26,11 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   "home.scanQr": "扫描二维码",
   "home.invalidUrl": "网址无效",
   "home.nameAuto": "自动：使用服务器名称",
+  "index.saved": "索引",
+  "index.servers": "服务器",
+  "index.subtitle": "索引 · {host}",
+  "index.delete": "删除索引？",
+  "index.notFound": "找不到索引",
 
   "session.notFound": "找不到",
   "session.unavailable": "无法使用",
@@ -45,6 +50,7 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   "session.stopAll": "全部停止",
   "session.battery": "电量 {percent}%",
   "session.group": "群组",
+  "session.groupDescription": "群组简介",
   "session.punishedNow": "受罚中",
   // Punishment vote
   "punishVote.start": "投票惩罚",
@@ -86,6 +92,7 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   "output.Led": "灯光 {n}",
 
   "hub.cover": "{name} 的封面",
+  "hub.description": "性奴端简介",
   "hub.control": "控制 {name}",
   "hub.devices": "{count} 个设备",
   "hub.voting": "投票中",

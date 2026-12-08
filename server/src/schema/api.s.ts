@@ -12,12 +12,20 @@ export const outputTypes = [
   "hw_position_with_duration",
 ];
 
-export const nameBody = t.Object({ name: t.String({ minLength: 1, maxLength: 64 }) }, { additionalProperties: false });
+// PATCH /api/channels/:id. At least one field (checked by the handler). The description's code-point limit and
+// character rules are checked by parseHubDescription; maxLength here only bounds the UTF-16 length.
+export const channelPatchBody = t.Object(
+  {
+    name: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+    description: t.Optional(t.String({ maxLength: 1000 })),
+  },
+  { additionalProperties: false },
+);
 
 export const createChannelBody = t.Object(
   {
     name: t.String({ minLength: 1, maxLength: 64 }),
-    kind: t.Optional(t.Union([t.Literal("direct"), t.Literal("hub")])),
+    kind: t.Optional(t.Union([t.Literal("direct"), t.Literal("hub"), t.Literal("index")])),
   },
   { additionalProperties: false },
 );

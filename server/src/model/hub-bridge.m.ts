@@ -5,13 +5,16 @@ import { dropTasks } from "@model/hub-task.m";
 import { dropPunishCandidate } from "@model/hub-punish-vote.m";
 import { publishBridge } from "@model/hub-view.m";
 
-// Device names carry the bridge name, so a rename republishes the device list.
-export const renameBridge = (roomState: Room, link: BridgeLink, name: string) => {
+// Device names carry the bridge name, so a rename republishes the device list. `description` is left unchanged when
+// undefined (older bridges send only the name).
+export const renameBridge = (roomState: Room, link: BridgeLink, name: string, description?: string) => {
+  const renamed = link.name !== name;
   link.name = name;
+  if (description !== undefined) link.description = description;
   link.profileSet = true;
   const devices = devicesOf(roomState, link);
-  for (const device of devices) device.name = displayName(link, device.localName);
-  if (devices.length) publishDevices(roomState);
+  if (renamed) for (const device of devices) device.name = displayName(link, device.localName);
+  if (renamed && devices.length) publishDevices(roomState);
   publishBridge(roomState, link);
 };
 

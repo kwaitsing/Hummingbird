@@ -4,6 +4,7 @@ import { UnauthorizedError } from "@misc/auth";
 import { api } from "@controller/api.c";
 import { websockets } from "@controller/ws.c";
 import { hubHttp } from "@controller/hub.c";
+import { indexHttp } from "@controller/index.c";
 import { pairRedirect } from "@controller/pair.c";
 import { version } from "@misc/version";
 
@@ -21,6 +22,8 @@ const app = new Elysia({ websocket: { maxPayloadLength: 64 * 1024, idleTimeout: 
   .use(websockets)
   // Hub HTTP routes carry keys in the path, so they are registered before urnLogger, like the WebSocket routes.
   .use(hubHttp)
+  // Index channel routes (/index/<key>) carry the index key in the path too.
+  .use(indexHttp)
   // urnLogger logs the raw path of every request it sees, so paths no route claims are answered here first.
   // Otherwise a malformed variant such as /%64evice/<key>/x would be logged with its key.
   .all("/*", ({ set }) => {

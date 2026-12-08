@@ -92,6 +92,8 @@ export interface Link {
   // null for a direct channel; a server-assigned 8-hex id for a hub bridge.
   bridgeId: string | null;
   name: string;
+  // Free-text profile description chosen by the slave ("" when none).
+  description: string;
   profileSet: boolean;
   cover: Cover | null;
   coverVersion: number;

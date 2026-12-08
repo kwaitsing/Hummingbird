@@ -3,12 +3,13 @@ import { authorized, UnauthorizedError } from "@misc/auth";
 import { env } from "@misc/env";
 import { version } from "@misc/version";
 import { channels } from "@model/channel.m";
-import { deleteRoom, findBridge, getRoom, sendOutput, stopAll } from "@model/hub.m";
+import { findBridge, getRoom, sendOutput, stopAll } from "@model/hub.m";
 import { disconnect, kickLink } from "@model/link.m";
-import { deleteChannelLocks } from "@model/hub-lock.m";
+import { closeChannel } from "@model/index-room.m";
+import { parseHubDescription } from "@model/hub-name.m";
 import { publishHubName } from "@model/hub-view.m";
 import { dashboardState } from "@model/state.m";
-import { createChannelBody, nameBody, outputBody, rotateBody } from "@schema/api.s";
+import { channelPatchBody, createChannelBody, outputBody, rotateBody } from "@schema/api.s";
 
 // Runs before body validation, so unauthenticated requests get 401 whatever the payload.
 // It throws rather than returning a response so the rejection goes through onError, where urnLogger records it.
@@ -33,24 +34,33 @@ export const api = new Elysia({ prefix: "/api" })
   .patch(
     "/channels/:id",
     ({ params, body, set }) => {
-      const channel = channels.rename(params.id, body.name);
-      if (!channel) {
+      if (body.name === undefined && body.description === undefined) {
+        set.status = 400;
+        return { error: "Nothing to change" };
+      }
+      const description = body.description === undefined ? undefined : parseHubDescription(body.description);
+      if (description === null) {
+        set.status = 400;
+        return { error: "Description must be at most 500 characters" };
+      }
+      const previous = channels.get(params.id);
+      const channel = previous && channels.update(params.id, { name: body.name, description });
+      if (!previous || !channel) {
         set.status = 404;
         return { error: "Channel not found" };
       }
-      if (channel.kind === "hub") publishHubName(channel.id, channel.name);
+      const changed = channel.name !== previous.name || channel.description !== previous.description;
+      if (channel.kind === "hub" && changed) publishHubName(channel.id, channel.name, channel.description);
       return channel;
     },
-    { body: nameBody },
+    { body: channelPatchBody },
   )
+  // Any kind, temporary rooms included; deleting an index also deletes its rooms.
   .delete("/channels/:id", ({ params, set }) => {
-    if (!channels.remove(params.id)) {
+    if (!closeChannel(params.id)) {
       set.status = 404;
       return { error: "Channel not found" };
     }
-    disconnect(params.id, "both");
-    deleteRoom(params.id);
-    deleteChannelLocks(params.id);
     return { ok: true };
   })
   .post(

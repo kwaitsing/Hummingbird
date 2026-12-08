@@ -27,8 +27,9 @@ Device indexes are unique across the whole hub. Each (bridge, local device id) p
 - Each hub link gets a public `bridgeId` (8 hex characters) and an independent private HTTP ID (32 random bytes, 64 hex characters). Its Slave `welcome` contains `"bridge": "<publicId>"`, `"bridgeHttp": "<privateId>"`, and the hub's dashboard name as `"name"`. Direct channels omit these fields. Only public IDs appear in Master/dashboard views and commands.
 - All `/bridge/<joinKey>/<bridgeId>/...` route examples below use the **private `welcome.bridgeHttp` value** in the `<bridgeId>` position, not the public `welcome.bridge` value. The shared join key alone, or paired with a public ID, cannot access a Slave's HTTP resources. Private IDs are per connection, expire on disconnect/kick/key rotation, and are rechecked after uploads finish. Clients must use the updated welcome format; there is no fallback accepting public IDs.
 - A Slave can request the controller key (`controller.request`) and invite Masters by QR/link on a hub as well as a direct channel. This grants full channel-wide Master access, but does not reveal another Slave's private HTTP ID or persistent slave token.
-- Hub name: the channel name set on the dashboard. Both bridges and controllers get it in `welcome` (`name`), and every ready bridge and controller gets `{ "type": "hub.name", "name": "<name>" }` when it is renamed (`PATCH /api/channels/:id`). The Slave app shows it below its profile; the Master app shows it in the hero of the slave gallery and uses it as the saved server's display name (unless the user named the server; see `GET /control/<controllerKey>/info` in [API.md](API.md)).
-- Bridge → server: `{ "type": "profile", "name": "Alice" }`. The name is 1–32 characters, trimmed; the default is `Bridge <id>`. Every profile change is pushed to all controllers.
+- Hub name: the channel name set on the dashboard. Both bridges and controllers get it in `welcome` (`name`), and every ready bridge and controller gets `{ "type": "hub.name", "name": "<name>", "description": "<description>" }` when it is renamed (`PATCH /api/channels/:id`). The Slave app shows it below its profile; the Master app shows it in the hero of the slave gallery and uses it as the saved server's display name (unless the user named the server; see `GET /control/<controllerKey>/info` in [API.md](API.md)).
+- Hub description: free text set on the dashboard (`PATCH /api/channels/:id` with `description`, 0–500 code points; see [API.md](API.md)), stored with the channel in SQLite. Bridges and controllers get it in `welcome` (`description`, `""` when none). A change to the name or the description pushes `{ "type": "hub.name", "name": "<name>", "description": "<description>" }` to every ready bridge and controller; the description rides on `hub.name` rather than a new frame type because older Slave apps close their link on unknown frames. The Slave app shows it under the hub name; the Master app shows it in the gallery hero.
+- Bridge → server: `{ "type": "profile", "name": "Alice", "description": "Likes tasks" }`. The name is 1–32 characters, trimmed; the default is `Bridge <id>`. `description` is optional: 0–200 code points after trimming, CRLF becomes LF, line breaks and tabs are allowed, other control characters are not (`error`, `bad_message`); omitting it keeps the current one and `""` clears it. Every profile change is pushed to all controllers. The Slave app keeps the description with the profile in IndexedDB and re-sends it on every welcome; the Master app shows it on the slave's gallery card and page, and the dashboard lists it with the bridge.
 - A name and cover are required before joining the controller gallery. Until both are supplied, `device.add` returns `profile_required`. The Bridge app holds device announcements until the cover upload succeeds and restores the profile on reconnect.
 - Controller galleries preserve the bridge's chosen cover aspect ratio at responsive widths; selecting a card opens only that bridge's controls. Dashboard bridge lists start collapsed and use small circular avatars when expanded. The Bridge crop editor offers Original, 1:1, 4:3, 16:9, 3:4, and custom width/height (up to 2048 pixels each), with drag, zoom and keyboard-accessible position sliders. The chosen crop is exported and compressed before upload without silently shrinking its dimensions; if it exceeds the upload budget, a smaller size must be chosen.
 - Cover upload over HTTP:
@@ -40,11 +41,11 @@ Device indexes are unique across the whole hub. Each (bridge, local device id) p
 
 ## Hub frames on the controller socket
 
-Controllers use the ordinary controller socket, `ws(s)://<host>/control/<controllerKey>` (Hummingbird controller protocol, [PROTOCOL.md](PROTOCOL.md)). On a hub its `welcome` has `"kind": "hub"`, the hub `name`, a `bridges` list, the `controller` id that photo frames refer to, and the frames below. Each device in `devices` names its bridge in `bridge`.
+Controllers use the ordinary controller socket, `ws(s)://<host>/control/<controllerKey>` (Hummingbird controller protocol, [PROTOCOL.md](PROTOCOL.md)). On a hub its `welcome` has `"kind": "hub"`, the hub `name` and `description`, a `bridges` list, the `controller` id that photo frames refer to, and the frames below. Each device in `devices` names its bridge in `bridge`.
 
 Server → controller:
 ```jsonc
-{ "type": "hub.name", "name": "<hub name>" }                                    // the hub was renamed on the dashboard
+{ "type": "hub.name", "name": "<hub name>", "description": "<hub description>" } // the hub's name or description changed on the dashboard
 { "type": "bridge", "bridge": Bridge }                                          // added or changed (name, cover, devices, punishing)
 { "type": "bridge.removed", "id": "<bridgeId>" }
 { "type": "photo.requested", "request": "<requestId>", "bridge": "<bridgeId>", "by": "<controllerId>", "seconds": 30, "deadline": 1796640000000 }
@@ -63,7 +64,7 @@ Server → controller:
 { "type": "lock.verdict", "vote": "<voteId>", "bridge": "<bridgeId>", "kind": "extend", "result": "approved" | "rejected", "seconds": 3600, "votes": 3 }
 { "type": "error", "code": "bad_message", "message": "...", "ref": "photo.request" }
 
-Bridge = { "id": string, "name": string, "cover": string | null /* URL path with ?v=<n> */, "devices": [{ "index": number, "name": string }], "punishing": number | null /* until, ms */,
+Bridge = { "id": string, "name": string, "description": string /* "" when none */, "cover": string | null /* URL path with ?v=<n> */, "devices": [{ "index": number, "name": string }], "punishing": number | null /* until, ms */,
            "lock": Lock | null /* chastity lock, see below */, "openRequests": number /* temporary-open requests in this lock session */ }
 Task = { "id": string, "bridge": "<bridgeId>", "by": "<controllerId>", "text": string,
          "status": "voting" | "rejected" | "assigned" | "acknowledged" | "review" | "done" | "failed",
@@ -255,7 +256,8 @@ Server → bridge:
 { "type": "lock", "lock": SlaveLock | null, "openRequests": 2 }   // after every welcome (when the hello had a token) and on every change
 { "type": "lock.verdict", "kind": "open", "reason": "cleaning", "result": "approved" | "rejected" }
 { "type": "lock.verdict", "kind": "extend", "result": "approved" | "rejected", "seconds": 3600 /* only when visible */ }
-{ "type": "lock.unlocked", "reason": "timer" }
+{ "type": "lock.verdict", "kind": "unlock", "result": "approved" | "rejected" }
+{ "type": "lock.unlocked", "reason": "timer" | "vote" }
 
 SlaveLock = { "state", "until": ms | null /* null in setup or unless visible */, "duration": s | null, "visible": bool, "earlyOpen": bool, "reason": … | null,
               "photo": bool /* fetchable now: open or unlocked */, "photoVersion": n, "request": { "deadline": ms, "reason": … } | null /* own open request */ }
@@ -269,20 +271,21 @@ The Slave app's viewfinder for the code is blurred on screen (captured frames ar
 
 ## Device protocol additions (bridge ↔ server)
 
-Server → bridge: `welcome.bridge`, `welcome.name`, `hub.name`, `photo.request`, `photo.timeout`, `verdict`, `punish`, `punish.end`, `task`, `lock`, `lock.verdict`, `lock.unlocked`.
-Bridge → server: `profile`, `photo.reject`, `task.ack` (tasks are finished over HTTP with a proof photo, not with `task.done`), `lock.add`, `lock.remove`, `lock.open`, `lock.settings`; `hello.slave` (optional token).
+Server → bridge: `welcome.bridge`, `welcome.name`, `welcome.description`, `hub.name` (name and description), `photo.request`, `photo.timeout`, `verdict`, `punish`, `punish.end`, `task`, `lock`, `lock.verdict`, `lock.unlocked`.
+Bridge → server: `profile` (name, optional description), `photo.reject`, `task.ack` (tasks are finished over HTTP with a proof photo, not with `task.done`), `lock.add`, `lock.remove`, `lock.open`, `lock.settings`; `hello.slave` (optional token).
 
 ## REST and dashboard
 
 - `POST /api/channels` takes `{ "name", "kind"?: "direct" | "hub" }`, defaulting to `"direct"`.
 - `ChannelState` gains:
   - `kind`;
-  - `bridges` for hubs: `[{ id, name, agent, connectedAt, cover: boolean, punishing: number | null, devices: [...] }]`;
+  - `description` (the hub description, `""` when none);
+  - `bridges` for hubs: `[{ id, name, description, agent, connectedAt, cover: boolean, punishing: number | null, devices: [...] }]`;
   - for direct channels, `bridges` is empty and `link` / `devices` stay as they are.
 - `DELETE /api/channels/:id/bridges/:bridgeId` kicks a bridge: its socket closes with 4004 "kicked".
 - `GET /api/channels/:id/bridges/:bridgeId/cover` serves the cover to the dashboard (admin auth).
-- The edge proxy (`web/Caddyfile`, compose) also forwards `/control/*` and `/bridge/*`. Both get `Access-Control-Allow-Origin: *` and allow `PUT`/`DELETE` with `Content-Type`, because the apps run on other origins. The key is in the path, so no cookies are involved.
+- The edge proxy (`web/Caddyfile`, compose) also forwards `/control/*`, `/bridge/*` and `/index/*` (index channels, [INDEX.md](INDEX.md)). Both get `Access-Control-Allow-Origin: *` and allow `PUT`/`DELETE` with `Content-Type`, because the apps run on other origins. The key is in the path, so no cookies are involved.
 
 ## Logging
 
-Paths under `/control/*`, `/device/*` and `/bridge/*` contain keys, so they must never reach the access logger: register those routes before `urnLogger`.
+Paths under `/control/*`, `/device/*`, `/bridge/*` and `/index/*` contain keys, so they must never reach the access logger: register those routes before `urnLogger`.

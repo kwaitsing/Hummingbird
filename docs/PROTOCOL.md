@@ -52,6 +52,7 @@ Every frame is one JSON object with a `type` field, as on the device side. Devic
   "config": "5.57",                 // device config version
   "devices": [Device, ...],
   "name": "Friday group",           // the channel name set on the dashboard (direct and hub; older servers: hub only)
+  "description": "House rules…",    // hub only: the hub description set on the dashboard ("" when none)
   "bridges": [Bridge, ...]          // hub only, see HUB.md
 }
 
@@ -233,6 +234,6 @@ Close codes: `4000` replaced, `4001` handshake timeout, `4002` channel deleted o
 
 ## Hub additions
 
-A **hub** channel (`kind: "hub"`) takes many end-device links, called bridges. Its `deviceKey` is the join key shared by all of them. `welcome` then carries `"bridge": "<id>"` and the hub's `"name"`, a `hub.name` frame follows each dashboard rename, voted tasks arrive as `task` frames, chastity lock state arrives as `lock`/`lock.verdict`/`lock.unlocked`, and `profile`/`photo.reject`/`task.ack`/`lock.add`/`lock.remove`/`lock.open`/`lock.settings` are accepted (`lock.settings` carries only `duration`/`extend`; `lock.open` is refused while the masters turn `earlyOpen` off). On a direct channel they get an `error` with `code: "unsupported"`. A task is finished only by uploading a proof photo (`PUT /bridge/<joinKey>/<bridgeId>/task/<taskId>`, see HUB.md "Tasks"), which the masters then review (task `status` `review` → `done` or `failed`); a `task.done` frame gets an `error`. Controllers on a hub use the same controller socket for bridge profiles, covers, photo requests, tasks, votes and punishment. The full specification is in [HUB.md](HUB.md). Device indexes on a hub are unique across all bridges.
+A **hub** channel (`kind: "hub"`) takes many end-device links, called bridges. Its `deviceKey` is the join key shared by all of them. `welcome` then carries `"bridge": "<id>"` and the hub's `"name"` and `"description"`, a `hub.name` frame (with `name` and `description`) follows each dashboard change to either, voted tasks arrive as `task` frames, chastity lock state arrives as `lock`/`lock.verdict`/`lock.unlocked`, and `profile`/`photo.reject`/`task.ack`/`lock.add`/`lock.remove`/`lock.open`/`lock.settings` are accepted (`lock.settings` carries only `duration`/`extend`; `lock.open` is refused while the masters turn `earlyOpen` off). On a direct channel they get an `error` with `code: "unsupported"`. A task is finished only by uploading a proof photo (`PUT /bridge/<joinKey>/<bridgeId>/task/<taskId>`, see HUB.md "Tasks"), which the masters then review (task `status` `review` → `done` or `failed`); a `task.done` frame gets an `error`. Controllers on a hub use the same controller socket for bridge profiles, covers, photo requests, tasks, votes and punishment. The full specification is in [HUB.md](HUB.md). Device indexes on a hub are unique across all bridges.
 
 Limits: a hub accepts any number of bridges and controllers. A hub device link follows the same limits as a direct one (32 devices, 64 features per device).

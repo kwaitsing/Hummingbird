@@ -1,18 +1,19 @@
 import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
-import { Button, Card, Icon, IconButton, TextField, useToast } from "@hummingbird/ui";
+import { Button, Card, cx, Icon, IconButton, TextField, useToast } from "@hummingbird/ui";
 import { cameraSupported } from "../lib/camera";
-import { errorText, NAME_MAX, type Hub } from "../lib/hub";
+import { DESCRIPTION_MAX, errorText, NAME_MAX, type Hub } from "../lib/hub";
 import { useObjectUrl } from "../lib/hooks";
 import { CameraView } from "./CameraView";
 import { CoverCropDialog } from "./CoverCropDialog";
 import { useT } from "../i18n";
 
-// Bridge profile (hub only): name and cover. Saved locally and sent to the server on every welcome.
+// Bridge profile (hub only): name, cover and an optional description for the masters. Saved locally and sent to the server on every welcome.
 // `collapsible` folds it into a summary row (closed by default); the join screen shows it expanded.
 export const ProfileCard = ({ hub, collapsible = false }: { hub: Hub; collapsible?: boolean }) => {
   const t = useT();
   const toast = useToast();
   const [draft, setDraft] = useState<string | null>(null);
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
   const [camera, setCamera] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cropSource, setCropSource] = useState<Blob | null>(null);
@@ -28,6 +29,15 @@ export const ProfileCard = ({ hub, collapsible = false }: { hub: Hub; collapsibl
     if (draft === null) return;
     setDraft(null);
     if (!hub.setName(draft)) toast(t("nameLength"));
+  };
+
+  // The description is optional. An invalid draft stays in the field so it can be fixed.
+  const description = descriptionDraft ?? hub.description;
+  const descriptionLength = Array.from(description.trim()).length;
+  const commitDescription = () => {
+    if (descriptionDraft === null) return;
+    if (hub.setDescription(descriptionDraft)) setDescriptionDraft(null);
+    else toast(t("descriptionLength"));
   };
 
   const onNameKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -85,7 +95,25 @@ export const ProfileCard = ({ hub, collapsible = false }: { hub: Hub; collapsibl
         onBlur={commitName}
         onKeyDown={onNameKey}
       />
-      {!hub.profileReady && <Button disabled={saving || !hub.cover || !(draft ?? hub.name ?? "").trim()} onClick={() => {
+      <label htmlFor="bridge-description" className="block text-sm font-bold text-on-surface-variant">
+        <span className="mb-2 block pl-2">{t("description")}</span>
+        <textarea
+          id="bridge-description"
+          rows={3}
+          maxLength={DESCRIPTION_MAX * 2}
+          aria-invalid={descriptionLength > DESCRIPTION_MAX}
+          value={description}
+          onChange={(event) => setDescriptionDraft(event.target.value)}
+          onBlur={commitDescription}
+          className="block w-full resize-y rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]"
+        />
+        <span className={cx("mt-1 block pr-2 text-right font-semibold tabular-nums", descriptionLength > DESCRIPTION_MAX && "text-error")}>
+          {`${descriptionLength}/${DESCRIPTION_MAX}`}
+        </span>
+      </label>
+      {!hub.profileReady && <Button disabled={saving || !hub.cover || !(draft ?? hub.name ?? "").trim() || descriptionLength > DESCRIPTION_MAX} onClick={() => {
+        // The description goes first, so the name's profile frame carries it.
+        if (descriptionDraft !== null && hub.setDescription(descriptionDraft)) setDescriptionDraft(null);
         if (!hub.setName(draft ?? hub.name ?? "")) toast(t("nameLength"));
         setDraft(null);
         if (hub.cover) void saveCover(hub.cover);

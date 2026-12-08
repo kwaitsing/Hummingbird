@@ -12,4 +12,6 @@ The device configuration is licensed under the BSD 3-Clause License. See `buttpl
 Copyright (c) 2016-2023, Nonpolynomial Labs, LLC.
 
 Fetch it after cloning with `git submodule update --init`, or clone with `git clone --recurse-submodules`.
+`patches/` holds device profiles that upstream doesn't have yet. They are not applied to the submodule. `scripts/build-buttplug-wasm.sh` applies them only to build the Slave's engine, `client/vendor/buttplug-wasm-blob`. Its README explains when they can be removed.
+
 To move to a newer config: `git -C server/vendor/buttplug fetch && git -C server/vendor/buttplug checkout <commit>`, then commit the submodule change.

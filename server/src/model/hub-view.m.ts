@@ -27,6 +27,7 @@ export const taskPhotoPath = (roomState: Room, taskId: string) =>
 export const bridgeView = (roomState: Room, link: BridgeLink) => ({
   id: link.bridgeId,
   name: link.name,
+  description: link.description,
   cover: link.cover ? coverPath(roomState, link.bridgeId, link.cover.version) : null,
   devices: devicesOf(roomState, link).map(device => ({ index: device.index, name: device.name })),
   punishing: link.punishment?.until() || null,
@@ -48,11 +49,12 @@ export const publishBridge = (roomState: Room, link: Link) => {
   broadcastControllers(roomState, { type: "bridge", bridge: bridgeView(roomState, link) });
 };
 
-// Pushes a renamed hub's name to every ready controller and bridge. A no-op when the hub has no live room.
-export const publishHubName = (channelId: string, name: string) => {
+// Pushes a hub's name and description to every ready controller and bridge after either changed. A no-op when the hub
+// has no live room. Both share the existing `hub.name` frame: older Slave apps close their link on unknown frame types.
+export const publishHubName = (channelId: string, name: string, description: string) => {
   const roomState = getRoom(channelId);
   if (!roomState) return;
-  const message = { type: "hub.name", name };
+  const message = { type: "hub.name", name, description };
   broadcastControllers(roomState, message);
   for (const link of readyBridges(roomState)) send(link.socket, message);
 };

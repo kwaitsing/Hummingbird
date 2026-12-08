@@ -10,6 +10,8 @@ COPY apps/enddev/package.json apps/enddev/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/pwa/package.json packages/pwa/package.json
 COPY packages/ui/package.json packages/ui/package.json
+# Rebuilt Buttplug engine with extra device profiles (vendor/buttplug-wasm-blob/README.md), installed via overrides.
+COPY vendor/buttplug-wasm-blob vendor/buttplug-wasm-blob
 RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build

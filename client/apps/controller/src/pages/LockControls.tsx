@@ -4,6 +4,7 @@ import { useHub, useNow } from "../lib/hub";
 import type { HubBridge } from "../lib/hub-state";
 import { useLockActions, useLockVerdictToasts } from "../lib/lock";
 import { formatDuration, formatRemaining, type HubLock, type HubLockVote } from "../lib/lock-state";
+import { useInlineVotes, useShowVoteInline } from "../lib/vote-presence";
 import { useT } from "../i18n";
 
 // Chastity lock status for masters (server docs/HUB.md "Chastity lock"). The slave sets the lock time and asks for
@@ -80,6 +81,8 @@ const LockSheet = ({ bridge, lock, onClose }: { bridge: HubBridge; lock: HubLock
   const actions = useLockActions();
   const running = lock.state === "locked" || lock.state === "open";
   const vote = lock.vote && lock.vote.deadline > now ? lock.vote : null;
+  // The vote is shown here, so the floating overlay must not show it again.
+  useShowVoteInline(vote?.id ?? null);
 
   return (
     <NativeDialog open label={t("lock.title", { name: bridge.name })} onDismiss={onClose}>
@@ -190,9 +193,10 @@ export const LockVoteOverlay = () => {
   const votes = bridges.flatMap((bridge) => (bridge.lock?.vote ? [{ bridge, vote: bridge.lock.vote }] : []));
   const now = useNow(votes.length > 0, 500);
   const nameOf = useCallback((id: string) => bridges.find((bridge) => bridge.id === id)?.name ?? id, [bridges]);
+  const inline = useInlineVotes();
   useLockVerdictToasts(nameOf);
   if (!hub || hub.mode !== "hub") return null;
-  const open = votes.filter(({ vote }) => vote.deadline > now);
+  const open = votes.filter(({ vote }) => vote.deadline > now && !inline.has(vote.id));
   if (!open.length) return null;
   return (
     <div className="pointer-events-auto mx-auto flex w-full max-w-md flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">

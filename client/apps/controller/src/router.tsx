@@ -4,6 +4,7 @@ import { APP_VERSION, loadServerVersion, readDeepLink, UpdateButton, useCollecti
 import { DialogProvider, IconButton, SnackbarProvider, TopAppBar } from "@hummingbird/ui";
 import { HomePage } from "./pages/HomePage";
 import { SessionPage } from "./pages/SessionPage";
+import { IndexPage } from "./pages/IndexPage";
 import { PatternEditor, PatternsPage } from "./pages/PatternsPage";
 import { SessionProvider } from "./lib/session";
 import { HubProvider } from "./lib/hub";
@@ -51,6 +52,7 @@ export const router = createBrowserRouter([{ element: <RootLayout />, children: 
   { path: "/patterns", element: <PatternsPage /> },
   { path: "/patterns/:id", element: <PatternEditor /> },
   { path: "/record", element: <RecordPage /> },
+  { path: "/i/:id", element: <IndexPage /> },
   { path: "/s/:id", element: <SessionLayout />, children: [
     { index: true, element: <SessionPage /> }, { path: "record", element: <RecordPage /> },
   ] },

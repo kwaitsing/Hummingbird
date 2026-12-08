@@ -109,7 +109,8 @@ export class LockClient {
     }
     if (m.type === "lock.verdict") {
       if (m.kind === "open") this.host.notify(t(m.result === "approved" ? "lockOpenApproved" : "lockOpenRejected"));
-      else if (m.result === "approved") {
+      // A master-proposed unlock: approval arrives as lock.unlocked; a rejection changes nothing for the slave.
+      else if (m.kind === "extend" && m.result === "approved") {
         this.host.notify(typeof m.seconds === "number" ? t("lockExtendedBy", { minutes: Math.round(m.seconds / 60) }) : t("lockExtended"));
       }
       return true;

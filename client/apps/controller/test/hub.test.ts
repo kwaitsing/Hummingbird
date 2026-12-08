@@ -57,6 +57,27 @@ describe("parseHubMessage", () => {
   });
 });
 
+describe("descriptions", () => {
+  test("the hub description comes with the hub frame and hub.name; older frames keep it", () => {
+    const welcome = parseHubMessage({ type: "hub", controller: "c", bridges: [], name: "Group", description: "Rules" });
+    expect(welcome).toEqual({ type: "hub", controller: "c", bridges: [], name: "Group", description: "Rules" });
+    let model = reduceHub(emptyModel(), welcome!, 0);
+    expect(model.description).toBe("Rules");
+    model = reduceHub(model, parseHubMessage({ type: "hub.name", name: "Group", description: "" })!, 0);
+    expect(model.description).toBe("");
+    model = reduceHub(model, parseHubMessage({ type: "hub.name", name: "Renamed" })!, 0);
+    expect(model).toMatchObject({ name: "Renamed", description: "" });
+    expect(parseHubMessage({ type: "hub.name", name: "Group", description: 7 })).toBeNull();
+  });
+
+  test("a slave's description is parsed with its bridge", () => {
+    const parsed = parseHubMessage({ type: "bridge", bridge: bridge("a", "Alice", { description: "Likes tasks" }) });
+    expect(parsed).toMatchObject({ bridge: { description: "Likes tasks" } });
+    expect(parseHubMessage({ type: "bridge", bridge: bridge("a", "Alice") })).not.toHaveProperty("bridge.description");
+    expect(parseHubMessage({ type: "bridge", bridge: { ...bridge("a", "Alice"), description: 1 } })).toBeNull();
+  });
+});
+
 describe("reduceHub", () => {
   test("hub frame replaces the whole model and clears requests", () => {
     const withRequest = reduceHub(seeded(), { type: "photo.requested", request: "r1", bridge: "a", by: "ctl-1", seconds: 30, deadline: 100 }, 0);

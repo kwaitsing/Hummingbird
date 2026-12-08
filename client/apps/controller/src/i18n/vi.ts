@@ -26,6 +26,11 @@ export const vi: { [K in keyof typeof en]: Message } = {
   "home.scanQr": "Quét QR",
   "home.invalidUrl": "URL không hợp lệ",
   "home.nameAuto": "Tự động: tên máy chủ",
+  "index.saved": "Chỉ mục",
+  "index.servers": "Máy chủ",
+  "index.subtitle": "Chỉ mục · {host}",
+  "index.delete": "Xóa chỉ mục?",
+  "index.notFound": "Không tìm thấy chỉ mục",
 
   "session.notFound": "Không tìm thấy",
   "session.unavailable": "Không khả dụng",
@@ -45,6 +50,7 @@ export const vi: { [K in keyof typeof en]: Message } = {
   "session.stopAll": "Dừng tất cả",
   "session.battery": "Pin {percent}%",
   "session.group": "Nhóm",
+  "session.groupDescription": "Mô tả nhóm",
   "session.punishedNow": "Đang bị phạt",
   // Punishment vote
   "punishVote.start": "Bỏ phiếu phạt",
@@ -86,6 +92,7 @@ export const vi: { [K in keyof typeof en]: Message } = {
   "output.Led": "Đèn {n}",
 
   "hub.cover": "Ảnh bìa của {name}",
+  "hub.description": "Mô tả nô lệ",
   "hub.control": "Điều khiển {name}",
   "hub.devices": "{count} thiết bị",
   "hub.voting": "Đang bỏ phiếu",

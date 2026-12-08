@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { APP_VERSION, QrScanner, readDeepLink, UpdateButton, useBusyWhile, useServerVersion, useVersionUpdater, useWakeLock } from "@hummingbird/core";
+import {
+  APP_VERSION,
+  IndexBrowser,
+  pairingOn,
+  parsePairingUrl,
+  QrScanner,
+  readDeepLink,
+  shareLink,
+  UpdateButton,
+  useBusyWhile,
+  useServerVersion,
+  useVersionUpdater,
+  useWakeLock,
+  type IndexRoom,
+  type Pairing,
+} from "@hummingbird/core";
 import {
   Button,
   candyColor,
@@ -12,6 +27,7 @@ import {
   Icon,
   IconButton,
   Shape,
+  NativeDialog,
   TextField,
   TopAppBar,
   useToast,
@@ -19,7 +35,10 @@ import {
 import { Bridge, bridgeErrorText, outputLabel, supported } from "../lib/bridge";
 import { Hub, errorText } from "../lib/hub";
 import { profileStore } from "../lib/profile-store";
-import { Link } from "../lib/link";
+import { Link, links } from "../lib/link";
+
+// Key of the saved index link (server docs/INDEX.md) in the `link` store, next to the room link itself.
+const INDEX_KEY = "index";
 import { PhotoRequestSheet } from "../components/PhotoRequestSheet";
 import { ProfileCard } from "../components/ProfileCard";
 import { PunishmentBanner } from "../components/PunishmentBanner";
@@ -36,14 +55,19 @@ import { useBatteryPrompt, useKeepAlive } from "../native/useNative";
 // The Android app bundles its assets: no web updates to pick up, and a reload would drop the toys.
 const useUpdater: typeof useVersionUpdater = isNative ? () => {} : useVersionUpdater;
 
-// The hub (group) this slave has joined, as named on the server dashboard. Updates live on rename.
-const HubNameRow = ({ name }: { name: string }) => {
+// The hub (group) this slave has joined, as named and described on the server dashboard. Updates live on change.
+const HubNameRow = ({ name, description }: { name: string; description: string | null }) => {
   const t = useT();
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-shape-2xl bg-surface-container-low px-5 py-3">
-      <Icon name="layers" className="size-5 shrink-0 text-on-surface-variant" />
-      <span className="shrink-0 text-sm font-semibold text-on-surface-variant">{t("group")}</span>
-      <strong className="min-w-0 flex-1 truncate text-right font-extrabold">{name}</strong>
+    <div className="flex min-w-0 flex-col gap-2 rounded-shape-2xl bg-surface-container-low px-5 py-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <Icon name="layers" className="size-5 shrink-0 text-on-surface-variant" />
+        <span className="shrink-0 text-sm font-semibold text-on-surface-variant">{t("group")}</span>
+        <strong className="min-w-0 flex-1 truncate text-right font-extrabold">{name}</strong>
+      </div>
+      {description && (
+        <p aria-label={t("groupDescription")} className="text-sm whitespace-pre-line break-words text-on-surface-variant">{description}</p>
+      )}
     </div>
   );
 };
@@ -59,7 +83,20 @@ export const HomePage = () => {
   const [controllerLink, setControllerLink] = useState<string | null>(null);
   const [requestingController, setRequestingController] = useState(false);
   const [lockCamera, setLockCamera] = useState(false);
+  // The saved index (if any) and whether its rooms are shown while linked.
+  const [indexPairing, setIndexPairing] = useState<Pairing | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const indexMode = indexPairing !== null && !link.url;
   const t = useT();
+
+  useEffect(() => {
+    let active = true;
+    void links.get(INDEX_KEY).then((url) => {
+      const parsed = url ? parsePairingUrl(url, "index") : null;
+      if (active && parsed?.ok) setIndexPairing(parsed.pairing);
+    }, () => {});
+    return () => { active = false; };
+  }, []);
   const toast = useToast();
   const server = useServerVersion();
   useBusyWhile(link.status === "linked" || bridge.toys.length > 0);
@@ -115,12 +152,33 @@ export const HomePage = () => {
   const pair = async (value: string) => {
     setScanning(false);
     try {
-      await link.pair(value);
+      // An index link opens the index: its rooms are joined from there.
+      const parsed = parsePairingUrl(value);
+      if (parsed.ok && parsed.pairing.kind === "index") {
+        await links.put(INDEX_KEY, parsed.pairing.url);
+        setIndexPairing(parsed.pairing);
+      } else {
+        await link.pair(value);
+        setBrowsing(false);
+      }
       setInput("");
       setPairing(false);
     } catch (e) {
       toast(errorText(e));
     }
+  };
+
+  // Joins a room of the index as this slave: its device address, like any pairing link.
+  const joinRoom = async (room: IndexRoom) => {
+    if (!indexPairing) return;
+    await link.pair(shareLink(pairingOn(indexPairing, "device", room.deviceKey)));
+    setBrowsing(false);
+  };
+
+  const forgetIndex = async () => {
+    await links.delete(INDEX_KEY);
+    setIndexPairing(null);
+    setBrowsing(false);
   };
 
   const pairController = async () => {
@@ -150,7 +208,7 @@ export const HomePage = () => {
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 p-5 md:max-w-4xl">
           <p className="text-sm text-on-surface-variant">{t("profileRequired")}</p>
           <ProfileCard hub={hub} />
-          {hub.hubName && <HubNameRow name={hub.hubName} />}
+          {hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}
           <Button variant="text" onClick={() => void link.unpair()}>{t("leaveGroup")}</Button>
         </main>
       </>
@@ -164,10 +222,13 @@ export const HomePage = () => {
         <Card className="flex flex-col gap-4 p-5 shadow-elevation-1">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-xl font-extrabold">{t("link")}</h2>
-            <Chip tone={link.status === "linked" ? "ok" : "neutral"}>{t(`status.${link.status}`)}</Chip>
+            {indexMode
+              ? <Chip tone="sky">{t("indexChooseRoom")}</Chip>
+              : <Chip tone={link.status === "linked" ? "ok" : "neutral"}>{t(`status.${link.status}`)}</Chip>}
           </div>
+          {/* The card switches between linked, room picker and URL field; each mode fades in where the last one was. */}
           {link.url && (
-            <div className="flex flex-col gap-3">
+            <div className="anim-fade-in flex flex-col gap-3">
               <span className="truncate rounded-shape-xl bg-surface-container-lowest px-4 py-3 font-mono text-sm font-semibold">
                 {new URL(link.url).host}
               </span>
@@ -182,14 +243,30 @@ export const HomePage = () => {
                     <Icon name="qr" className="size-5" /> {t("pairMaster")}
                   </Button>
                 )}
+                {indexPairing && (
+                  <Button variant="tonal" onClick={() => setBrowsing(true)}>
+                    <Icon name="layers" className="size-5" /> {t("indexSwitchRoom")}
+                  </Button>
+                )}
+                {/* Leaving a room of a saved index goes back to its room list. */}
                 <Button variant="tonal" onClick={() => void link.unpair()}>
-                  {t("unpair")}
+                  {indexPairing ? t("indexLeaveRoom") : t("unpair")}
                 </Button>
               </div>
             </div>
           )}
-          {(!link.url || pairing) && (
-            <div className="flex flex-col gap-4">
+          {/* No room yet, but an index is saved: the Link card is the room picker. */}
+          {indexPairing && !link.url && !pairing && (
+            <>
+              <IndexBrowser index={indexPairing} onJoin={joinRoom} embedded />
+              <div className="anim-fade-in flex flex-wrap justify-end gap-2 border-t border-outline-variant pt-3">
+                <Button variant="text" onClick={() => setPairing(true)}>{t("indexOtherLink")}</Button>
+                <Button variant="text" onClick={() => void forgetIndex()}>{t("indexForget")}</Button>
+              </div>
+            </>
+          )}
+          {((!link.url && !indexMode) || pairing) && (
+            <div className="anim-fade-in flex flex-col gap-4">
               <TextField
                 id="pair-url"
                 label={t("deviceUrl")}
@@ -203,7 +280,7 @@ export const HomePage = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <Button onClick={() => void pair(input)}>{t("pair")}</Button>
                 <IconButton icon="qr" label={t("scanQr")} tonal onClick={() => setScanning(true)} />
-                {link.url && (
+                {(link.url || indexMode) && (
                   <Button
                     variant="text"
                     onClick={() => {
@@ -219,10 +296,23 @@ export const HomePage = () => {
           )}
         </Card>
 
+        {/* In a room of a saved index: the other rooms open in a sheet, so the main page stays as it was. */}
+        {indexPairing && link.url && browsing && (
+          <NativeDialog open label={t("indexSwitchRoom")} onDismiss={() => setBrowsing(false)}>
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center gap-3">
+                <h2 className="min-w-0 flex-1 text-2xl font-extrabold">{t("indexSwitchRoom")}</h2>
+                <IconButton icon="close" label={t("close")} onClick={() => setBrowsing(false)} />
+              </div>
+              <IndexBrowser index={indexPairing} onJoin={joinRoom} embedded />
+            </div>
+          </NativeDialog>
+        )}
+
         {battery.show && <BatteryCard onAllow={battery.allow} onDismiss={battery.dismiss} />}
 
         {hub.bridgeId && <ProfileCard hub={hub} collapsible />}
-        {hub.bridgeId && hub.hubName && <HubNameRow name={hub.hubName} />}
+        {hub.bridgeId && hub.hubName && <HubNameRow name={hub.hubName} description={hub.hubDescription} />}
 
         {hub.punishing !== null && <PunishmentBanner until={hub.punishing} />}
 

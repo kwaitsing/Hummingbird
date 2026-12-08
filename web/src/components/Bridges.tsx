@@ -67,6 +67,9 @@ const BridgeView = ({
           </Chip>
           <PunishChip until={bridge.punishing} />
         </div>
+        {bridge.description && (
+          <p className="text-sm break-words whitespace-pre-line text-on-surface-variant">{bridge.description}</p>
+        )}
       </div>
       <IconButton icon="kick" label={t("slaves.kick", { name: bridge.name })} onClick={onKick} />
     </div>

@@ -38,9 +38,10 @@ const INPUT =
   "h-14 w-full rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
 
 // Centered card at ≥600px; full-width sheet below that (MD3 compact window). Corners stay round.
-// `fixed inset-0 m-auto` centers the dialog despite preflight's margin reset.
+// `fixed inset-0 m-auto` centers the dialog despite preflight's margin reset. The sheet keeps a height cap too, so tall
+// content (and the on-screen keyboard) scrolls inside it instead of pushing its top above the viewport.
 const DIALOG =
-  "anim-dialog fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[min(560px,calc(100vw-3rem))] min-w-[280px] overflow-y-auto rounded-shape-4xl bg-surface-container-high p-7 text-on-surface shadow-elevation-3 backdrop:bg-scrim/55 max-[599px]:mt-auto max-[599px]:mb-0 max-[599px]:max-h-none max-[599px]:w-screen max-[599px]:min-w-0 max-[599px]:max-w-none max-[599px]:rounded-b-none max-[599px]:pb-[max(1.5rem,env(safe-area-inset-bottom))]";
+  "anim-dialog fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[min(560px,calc(100vw-3rem))] min-w-[280px] overflow-y-auto overscroll-contain rounded-shape-4xl bg-surface-container-high p-7 text-on-surface shadow-elevation-3 backdrop:bg-scrim/55 max-[599px]:mt-auto max-[599px]:mb-0 max-[599px]:max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] max-[599px]:w-screen max-[599px]:min-w-0 max-[599px]:max-w-none max-[599px]:rounded-b-none max-[599px]:pb-[max(1.5rem,env(safe-area-inset-bottom))]";
 
 // Action row: right-aligned on wide, stacked full-width with the primary action on top on narrow.
 const ACTIONS = "flex flex-col-reverse gap-3 min-[600px]:flex-row min-[600px]:justify-end";

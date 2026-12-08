@@ -27,7 +27,7 @@ import {
 import { attachLink, releaseLink } from "@model/link.m";
 import { publishDevices, publishInput, scanningFinished } from "@model/control.m";
 import { bridgeJoined, renameBridge } from "@model/hub-bridge.m";
-import { parseBridgeName } from "@model/hub-name.m";
+import { parseBridgeDescription, parseBridgeName } from "@model/hub-name.m";
 import { rejectPhoto } from "@model/hub-photo.m";
 import { greetSlave, lockBridgeMessage, rememberSlave } from "@model/hub-lock.m";
 import { acknowledgeTask } from "@model/hub-task.m";
@@ -117,11 +117,14 @@ const handleHandshake = (roomState: Room, link: Link, message: Record<string, un
   rememberSlave(roomState, link, message.slave);
   link.ready = true;
   link.agent = agent;
+  const channel = channels.get(roomState.channelId);
   send(link.socket, {
     type: "welcome",
     v: 1,
     config: configVersion,
-    ...(isBridgeLink(link) ? { bridge: link.bridgeId, bridgeHttp: bridgeHttpId(link), name: channels.get(roomState.channelId)?.name ?? "" } : {}),
+    ...(isBridgeLink(link)
+      ? { bridge: link.bridgeId, bridgeHttp: bridgeHttpId(link), name: channel?.name ?? "", description: channel?.description ?? "" }
+      : {}),
   });
   if (isBridgeLink(link)) {
     greetSlave(roomState, link);
@@ -211,7 +214,17 @@ const handleProfile = (roomState: Room, link: Link, socket: Socket, message: Rec
     sendDeviceError(socket, message.type, "bad_message", "Name must be 1–32 characters");
     return;
   }
-  renameBridge(roomState, link, name);
+  // Optional: omitted keeps the current description; "" clears it.
+  let description: string | undefined;
+  if (message.description !== undefined) {
+    const parsed = parseBridgeDescription(message.description);
+    if (parsed === null) {
+      sendDeviceError(socket, message.type, "bad_message", "Description must be at most 200 characters");
+      return;
+    }
+    description = parsed;
+  }
+  renameBridge(roomState, link, name, description);
 };
 
 // task.ack: the bridge acknowledges a task it was given. A task is finished only by uploading its proof photo

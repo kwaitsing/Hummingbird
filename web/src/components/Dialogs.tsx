@@ -21,6 +21,7 @@ export interface NewChannel {
 
 type DialogRequest =
   | { id: number; kind: "name"; title: string; initial: string; ok: string }
+  | { id: number; kind: "text"; title: string; initial: string; ok: string }
   | { id: number; kind: "channel"; title: string; ok: string }
   | { id: number; kind: "confirm"; title: string; ok: string; danger: boolean };
 
@@ -31,6 +32,8 @@ interface Pending {
 
 interface DialogApi {
   askName: (title: string, initial: string, ok: string) => Promise<string | null>;
+  // Multi-line, optional text (a hub description). Resolves to the trimmed text ("" clears), or null when dismissed.
+  askText: (title: string, initial: string, ok: string) => Promise<string | null>;
   askChannel: (title: string, ok: string) => Promise<NewChannel | null>;
   confirm: (title: string, ok: string, danger?: boolean) => Promise<boolean>;
 }
@@ -42,6 +45,10 @@ const fallbackOf = (req: DialogRequest): unknown => (req.kind === "confirm" ? fa
 
 export const INPUT =
   "h-14 w-full rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
+
+// INPUT without the fixed height, for multi-line text.
+const TEXTAREA =
+  "block w-full resize-y rounded-shape-xl border-2 border-outline-variant bg-surface-container-highest px-5 py-4 text-base font-semibold text-on-surface outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_30%,transparent)]";
 
 // Centered card at ≥600px; full-width sheet below that (MD3 compact window). Corners stay round.
 // `fixed inset-0 m-auto` centers the dialog despite preflight's margin reset.
@@ -87,6 +94,8 @@ export const DialogProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       askName: (title, initial, ok) =>
         ask((id) => ({ id, kind: "name", title, initial, ok })) as Promise<string | null>,
+      askText: (title, initial, ok) =>
+        ask((id) => ({ id, kind: "text", title, initial, ok })) as Promise<string | null>,
       askChannel: (title, ok) => ask((id) => ({ id, kind: "channel", title, ok })) as Promise<NewChannel | null>,
       confirm: (title, ok, danger = false) =>
         ask((id) => ({ id, kind: "confirm", title, ok, danger })) as Promise<boolean>,
@@ -100,6 +109,9 @@ export const DialogProvider = ({ children }: { children: ReactNode }) => {
       <NativeDialog open={request !== null} onDismiss={dismiss}>
         {request?.kind === "name" && (
           <NameForm key={request.id} request={request} onSubmit={settle} onCancel={dismiss} />
+        )}
+        {request?.kind === "text" && (
+          <TextForm key={request.id} request={request} onSubmit={settle} onCancel={dismiss} />
         )}
         {request?.kind === "channel" && (
           <ChannelForm key={request.id} request={request} onSubmit={settle} onCancel={dismiss} />
@@ -192,9 +204,62 @@ const NameForm = ({
   );
 };
 
+// Same limit as the server (counted by code point).
+const MAX_DESCRIPTION_LENGTH = 500;
+
+const TextForm = ({
+  request,
+  onSubmit,
+  onCancel,
+}: {
+  request: Extract<DialogRequest, { kind: "text" }>;
+  onSubmit: (value: string) => void;
+  onCancel: () => void;
+}) => {
+  const t = useT();
+  const [value, setValue] = useState(request.initial);
+  const length = Array.from(value.trim()).length;
+  const tooLong = length > MAX_DESCRIPTION_LENGTH;
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!tooLong) onSubmit(value.trim());
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <h2 className="text-2xl font-extrabold break-words">{request.title}</h2>
+      <label className="block">
+        <textarea
+          autoFocus
+          rows={5}
+          maxLength={MAX_DESCRIPTION_LENGTH * 2}
+          aria-label={t("dialog.description")}
+          aria-invalid={tooLong}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className={TEXTAREA}
+        />
+        <span className={cx("mt-1 block pr-2 text-right text-sm font-semibold tabular-nums text-on-surface-variant", tooLong && "text-error")}>
+          {`${length}/${MAX_DESCRIPTION_LENGTH}`}
+        </span>
+      </label>
+      <div className={ACTIONS}>
+        <Button variant="text" onClick={onCancel} className={ACTION_BUTTON}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" disabled={tooLong} className={ACTION_BUTTON}>
+          {request.ok}
+        </Button>
+      </div>
+    </form>
+  );
+};
+
 const KIND_OPTIONS: { kind: ChannelKind; label: MessageKey }[] = [
   { kind: "direct", label: "channel.kindDirect" },
   { kind: "hub", label: "channel.kindHub" },
+  { kind: "index", label: "channel.kindIndex" },
 ];
 
 // Name field with the channel kind toggle beside it. Resolves to { name, kind }.

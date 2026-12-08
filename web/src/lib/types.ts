@@ -18,16 +18,22 @@ export interface Feature {
   input?: Record<string, { command: string[]; value: [number, number][] }>;
 }
 
-export type ChannelKind = "direct" | "hub";
+// "index": a lobby with one key (deviceKey, /index/<key>) that lists and creates temporary rooms. Its controllerKey is unused.
+export type ChannelKind = "direct" | "hub" | "index";
 
 export interface Channel {
   id: string;
   name: string;
+  // Shown to masters and slaves of a hub ("" when none). Older servers omit it.
+  description?: string;
   kind: ChannelKind;
   controllerKey: string;
   // For a hub this is the join key shared by every bridge.
   deviceKey: string;
   createdAt: number;
+  // Temporary rooms only: the id of their index, and whether the index lists them.
+  index?: string;
+  listed?: boolean;
 }
 
 export interface ControllerInfo {
@@ -48,6 +54,8 @@ export interface DeviceState {
 export interface BridgeState {
   id: string;
   name: string;
+  // The slave's profile description ("" when none). Older servers omit it.
+  description?: string;
   agent: string;
   connectedAt: number;
   cover: boolean;
@@ -63,6 +71,8 @@ export interface ChannelState extends Channel {
   devices: DeviceState[];
   // Hubs only. Direct channels always have an empty list.
   bridges: BridgeState[];
+  // Temporary rooms only: since when nobody has been connected (ms epoch), or null while someone is.
+  emptySince?: number | null;
 }
 
 export interface State {

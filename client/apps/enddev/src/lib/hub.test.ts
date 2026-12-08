@@ -78,7 +78,40 @@ describe("hub state", () => {
     hub.name = "Alice";
     hub.welcome("0a1b2c3d");
     expect(hub.bridgeId).toBe("0a1b2c3d");
-    expect(sent).toEqual([{ type: "profile", name: "Alice" }]);
+    expect(sent).toEqual([{ type: "profile", name: "Alice", description: "" }]);
+  });
+
+  test("the profile description is saved, sent with the name, and restored on load", async () => {
+    const store = memoryStore();
+    const sent: Wire[] = [];
+    const hub = new Hub(store);
+    hub.attach((message) => sent.push(message), () => null);
+    hub.name = "Alice";
+    hub.welcome("0a1b2c3d");
+    expect(hub.setDescription("  Likes tasks\r\nand rules  ")).toBe(true);
+    expect(sent.at(-1)).toEqual({ type: "profile", name: "Alice", description: "Likes tasks\nand rules" });
+    expect(hub.setDescription("x".repeat(201))).toBe(false);
+    expect(hub.setDescription("bell\u0007")).toBe(false);
+    expect(hub.description).toBe("Likes tasks\nand rules");
+    await Bun.sleep(0);
+    const restored = new Hub(store);
+    await restored.load();
+    expect(restored.description).toBe("Likes tasks\nand rules");
+  });
+
+  test("the hub description comes with the welcome and updates live", () => {
+    const { hub } = setup();
+    hub.welcome("0a1b2c3d", "Group", "a".repeat(64), "Rules");
+    expect(hub.hubDescription).toBe("Rules");
+    hub.handle({ type: "hub.name", name: "Group", description: "New rules" });
+    expect(hub.hubDescription).toBe("New rules");
+    hub.handle({ type: "hub.name", name: "Renamed" });
+    expect(hub.hubName).toBe("Renamed");
+    expect(hub.hubDescription).toBe("New rules");
+    hub.reset();
+    expect(hub.hubDescription).toBeNull();
+    hub.welcome(null, "Group", null, "Rules");
+    expect(hub.hubDescription).toBeNull();
   });
 
   test("welcome without a bridge id stays in direct mode and sends nothing", () => {

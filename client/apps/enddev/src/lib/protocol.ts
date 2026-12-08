@@ -49,6 +49,9 @@ const isHttpUrl = (value: string): boolean => {
     return false;
   }
 };
+// The hub description from the dashboard: "" or text of up to 500 code points (server docs/HUB.md).
+export const MAX_HUB_DESCRIPTION_LENGTH = 500;
+const hubDescription = (v: unknown): v is string => typeof v === "string" && Array.from(v).length <= MAX_HUB_DESCRIPTION_LENGTH;
 // A task delivered to this slave (server docs/HUB.md "Tasks"). The server caps the text at 500 code points.
 export const MAX_TASK_TEXT_LENGTH = 500;
 // "review": the proof photo was sent and the masters are reviewing it; "failed": a master rejected it (punished).
@@ -81,9 +84,12 @@ export const parseLinkMessage = (raw: unknown): Wire | null => {
       if (m.bridge !== undefined && (typeof m.bridgeHttp !== "string" || !/^[0-9a-f]{64}$/.test(m.bridgeHttp))) return null;
       // `name` (the hub name) comes with `bridge`; older servers omit it.
       if (m.name !== undefined && typeof m.name !== "string") return null;
+      // `description` (the hub description, may be "") also comes with `bridge`; older servers omit it.
+      if (m.description !== undefined && !hubDescription(m.description)) return null;
       break;
     case "hub.name":
-      if (!text(m.name)) return null;
+      // Sent when the hub's name or description changes; older servers omit `description`.
+      if (!text(m.name) || (m.description !== undefined && !hubDescription(m.description))) return null;
       break;
     case "photo.request":
       if (!text(m.request) || !index(m.deadline)) return null;
@@ -106,11 +112,12 @@ export const parseLinkMessage = (raw: unknown): Wire | null => {
       if (m.openRequests !== undefined && !index(m.openRequests)) return null;
       break;
     case "lock.verdict":
-      if ((m.kind !== "open" && m.kind !== "extend") || (m.result !== "approved" && m.result !== "rejected")) return null;
+      // "unlock": a master-proposed full unlock (approved verdicts are followed by lock.unlocked).
+      if ((m.kind !== "open" && m.kind !== "extend" && m.kind !== "unlock") || (m.result !== "approved" && m.result !== "rejected")) return null;
       if (m.seconds !== undefined && !index(m.seconds)) return null;
       break;
     case "lock.unlocked":
-      if (m.reason !== "timer") return null;
+      if (m.reason !== "timer" && m.reason !== "vote") return null;
       break;
     case "output":
       if (!text(m.id) || !index(m.feature) || !text(m.output) || !outputs.has(m.output) || typeof m.value !== "number" || !Number.isSafeInteger(m.value) || (m.duration !== undefined && !index(m.duration))) return null;

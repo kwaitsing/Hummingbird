@@ -4,17 +4,19 @@ import { BridgeAvatar } from "./HubControls";
 import { PunishVoteButton } from "./PunishVoteControls";
 import { useT } from "../i18n";
 
-// Hero of the hub gallery: the hub name from the server dashboard, the slaves currently under punishment, and the
+// Hero of the hub gallery: the hub name and description from the server dashboard, the slaves currently under punishment, and the
 // "Vote to punish" action.
 // `now` must tick while any bridge is punishing (SessionPage's useNow does) so the countdowns stay live.
 export const HubHero = ({
   name,
+  description,
   bridges,
   now,
   imageUrl,
   onOpen,
 }: {
   name: string | null;
+  description: string | null;
   bridges: HubBridge[];
   now: number;
   imageUrl: (path: string) => string;
@@ -25,7 +27,7 @@ export const HubHero = ({
     .map((bridge, position) => ({ bridge, position }))
     .filter(({ bridge }) => bridge.punishing !== null && bridge.punishing > now)
     .sort((a, b) => (a.bridge.punishing ?? 0) - (b.bridge.punishing ?? 0));
-  if (!name && !punished.length && !bridges.length) return null;
+  if (!name && !description && !punished.length && !bridges.length) return null;
   return (
     <Card className="flex flex-col gap-4 bg-primary-container p-5 text-on-primary-container shadow-elevation-1">
       {name && (
@@ -38,6 +40,9 @@ export const HubHero = ({
             <h1 className="truncate text-2xl font-extrabold">{name}</h1>
           </div>
         </div>
+      )}
+      {description && (
+        <p aria-label={t("session.groupDescription")} className="whitespace-pre-line break-words opacity-90">{description}</p>
       )}
       {punished.length > 0 && (
         <section aria-label={t("session.punishedNow")} className="flex flex-col gap-2">

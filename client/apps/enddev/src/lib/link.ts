@@ -122,7 +122,7 @@ export class Link {
         heartbeat.lastSeen = Date.now();
         const m = parseLinkMessage(event.data);
         if (!m) { ws.close(4003, "bad message"); return; }
-          if (m.type === "welcome" && m.v === 1) { heartbeat.ready = true; this.status = "linked"; this.attempt = 0; this.change(); this.hub.welcome(typeof m.bridge === "string" ? m.bridge : null, typeof m.name === "string" ? m.name : null, typeof m.bridgeHttp === "string" ? m.bridgeHttp : null); if (!this.hub.bridgeId) this.bridge.announceAll(); this.bridge.reconnectLostToys(); }
+          if (m.type === "welcome" && m.v === 1) { heartbeat.ready = true; this.status = "linked"; this.attempt = 0; this.change(); this.hub.welcome(typeof m.bridge === "string" ? m.bridge : null, typeof m.name === "string" ? m.name : null, typeof m.bridgeHttp === "string" ? m.bridgeHttp : null, typeof m.description === "string" ? m.description : null); if (!this.hub.bridgeId) this.bridge.announceAll(); this.bridge.reconnectLostToys(); }
           else if (m.type === "ping") this.send({ type: "pong" });
           else if (m.type === "error") console.error("Server error", m.code, m.message);
           else if (m.type === "controller") this.answerController(m);

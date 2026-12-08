@@ -26,6 +26,11 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   "home.scanQr": "掃描 QR 碼",
   "home.invalidUrl": "網址無效",
   "home.nameAuto": "自動：使用伺服器名稱",
+  "index.saved": "索引",
+  "index.servers": "伺服器",
+  "index.subtitle": "索引 · {host}",
+  "index.delete": "刪除索引？",
+  "index.notFound": "找不到索引",
 
   "session.notFound": "找不到",
   "session.unavailable": "無法使用",
@@ -45,6 +50,7 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   "session.stopAll": "全部停止",
   "session.battery": "電量 {percent}%",
   "session.group": "群組",
+  "session.groupDescription": "群組簡介",
   "session.punishedNow": "受罰中",
   // Punishment vote
   "punishVote.start": "投票懲罰",
@@ -86,6 +92,7 @@ export const zhTW: { [K in keyof typeof en]: Message } = {
   "output.Led": "燈光 {n}",
 
   "hub.cover": "{name} 的封面",
+  "hub.description": "性奴端簡介",
   "hub.control": "控制 {name}",
   "hub.devices": "{count} 個裝置",
   "hub.voting": "投票中",

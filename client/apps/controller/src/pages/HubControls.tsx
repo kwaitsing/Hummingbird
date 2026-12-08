@@ -59,6 +59,7 @@ export const BridgeCard = ({ bridge, src, onOpen }: { bridge: HubBridge; src: st
     <div className="flex w-full items-center gap-3 px-2 pb-2">
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-xl font-semibold">{bridge.name}</h2>
+        {bridge.description && <p className="line-clamp-2 text-sm break-words whitespace-pre-line">{bridge.description}</p>}
         <p className="text-sm text-on-surface-variant">{t("hub.devices", { count: bridge.devices.length })}</p>
       </div>
       {bridge.lock && bridge.lock.state !== "unlocked" && <Icon name="lock" className="size-5 text-on-surface-variant" />}
@@ -105,6 +106,9 @@ export const BridgeHeader = ({
           {t("hub.requestPhoto")}
         </Button>
       </div>
+      {bridge.description && (
+        <p aria-label={t("hub.description")} className="break-words whitespace-pre-line text-on-surface">{bridge.description}</p>
+      )}
       {(pending || punishLeft > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           {pending && (

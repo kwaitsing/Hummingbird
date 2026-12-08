@@ -17,10 +17,29 @@ export {
   readDeepLink,
   redactPairing,
   shareLink,
+  pairingOn,
   type Pairing,
   type PairingKind,
   type PairingResult,
 } from "./pairing";
+export {
+  createIndexRoom,
+  fetchIndex,
+  IndexError,
+  parseIndexListing,
+  parseIndexRoom,
+  parseRoomDescription,
+  parseRoomName,
+  ROOM_DESCRIPTION_MAX,
+  ROOM_NAME_MAX,
+  type IndexListing,
+  type IndexRoom,
+  type NewRoom,
+  type RoomKind,
+} from "./index-rooms";
+export { IndexBrowser, roomLinks, type IndexBrowserProps } from "./index-browser";
+export { copyText } from "./clipboard";
+export { foldText, matchesQuery } from "./search";
 export { QrScanner, type QrScannerProps } from "./qr";
 export {
   useCameraStream,

@@ -28,6 +28,11 @@ export const en = {
   "home.scanQr": "Scan QR",
   "home.invalidUrl": "Invalid URL",
   "home.nameAuto": "Automatic: the server's name",
+  "index.saved": "Indexes",
+  "index.servers": "Servers",
+  "index.subtitle": "Index · {host}",
+  "index.delete": "Delete index?",
+  "index.notFound": "Index not found",
 
   // Session
   "session.notFound": "Not found",
@@ -39,7 +44,7 @@ export const en = {
   "session.hubOffline": "Group offline",
   "session.noSlaves": "No slave clients",
   "session.noDevices": "No devices",
-  "session.slaves": "Slave clients",
+  "session.slaves": "Slaves list",
   "session.allVibrators": "All vibrators",
   "session.pattern": "Pattern",
   "session.patternFor": "Pattern: {label}",
@@ -48,6 +53,7 @@ export const en = {
   "session.stopAll": "Stop all",
   "session.battery": "Battery {percent}%",
   "session.group": "Group",
+  "session.groupDescription": "Group description",
   "session.punishedNow": "Under punishment",
   // Punishment vote
   "punishVote.start": "Vote to punish",
@@ -91,6 +97,7 @@ export const en = {
 
   // Group (hub) controls
   "hub.cover": "{name} cover",
+  "hub.description": "Slave description",
   "hub.control": "Control {name}",
   "hub.devices": { one: "{count} device", other: "{count} devices" },
   "hub.voting": "Voting",

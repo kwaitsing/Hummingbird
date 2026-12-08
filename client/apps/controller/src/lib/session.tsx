@@ -241,7 +241,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
           batteryTimer = setInterval(() => readBattery(), BATTERY_MS);
           // The channel name becomes the display name unless the user named the server (lib/server-name.ts).
           void touchServer(id, url, welcome.name).catch(() => {});
-          lastWelcome.current = welcome.kind === "hub" ? { type: "hub", controller: welcome.controller, bridges: welcome.bridges, name: welcome.name ?? null } : { type: "direct" };
+          lastWelcome.current = welcome.kind === "hub" ? { type: "hub", controller: welcome.controller, bridges: welcome.bridges, name: welcome.name ?? null, description: welcome.description ?? null } : { type: "direct" };
           emit(lastWelcome.current);
           return;
         }

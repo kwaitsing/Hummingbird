@@ -28,6 +28,9 @@ export const env = {
   ENDDEV_APP_URL: readAppUrl("ENDDEV_APP_URL", process.env.ENDDEV_APP_URL),
   // How long a photo stays fetchable after its verdict. Milliseconds; defaults to 60 s.
   HUB_PHOTO_RETENTION_MS: Number(process.env.HUB_PHOTO_RETENTION_MS || 60000),
+  // How long a temporary room of an index channel may stay empty (no master, no slave) before it is deleted.
+  // Milliseconds; defaults to 10 minutes.
+  INDEX_ROOM_GRACE_MS: Number(process.env.INDEX_ROOM_GRACE_MS || 600000),
 };
 
 if (generatedToken) console.log(`Generated ADMIN_TOKEN: ${env.ADMIN_TOKEN}`);

@@ -56,6 +56,20 @@ export function useChannelActions() {
     [dialogs, run],
   );
 
+  // Hub only: free text shown to every master and slave. An empty text clears it.
+  const describe = useCallback(
+    async (channel: ChannelState) => {
+      const current = channel.description ?? "";
+      const description = await dialogs.askText(t("dialog.describeChannel"), current, t("common.save"));
+      if (description === null || description === current) return;
+      await run(
+        () => api.patch(`/api/channels/${encodeURIComponent(channel.id)}`, { description }),
+        t("toast.descriptionSaved"),
+      );
+    },
+    [dialogs, run],
+  );
+
   const rotate = useCallback(
     async (channel: ChannelState, which: "controller" | "device") => {
       const title =
@@ -63,7 +77,9 @@ export function useChannelActions() {
           ? t("dialog.rotateMasterConfirm")
           : channel.kind === "hub"
             ? t("dialog.rotateJoinConfirm")
-            : t("dialog.rotateSlaveConfirm");
+            : channel.kind === "index"
+              ? t("dialog.rotateIndexConfirm")
+              : t("dialog.rotateSlaveConfirm");
       const ok = await dialogs.confirm(title, t("dialog.rotate"));
       if (!ok) return;
       await run(
@@ -102,5 +118,5 @@ export function useChannelActions() {
     [toast],
   );
 
-  return { create, rename, rotate, remove, kick, stop, copy };
+  return { create, rename, describe, rotate, remove, kick, stop, copy };
 }

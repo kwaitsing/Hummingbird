@@ -1,0 +1,142 @@
+diff --git a/crates/buttplug_server_device_config/build-config/buttplug-device-config-v5.json b/crates/buttplug_server_device_config/build-config/buttplug-device-config-v5.json
+index 00ac8f5e..7c84359f 100644
+--- a/crates/buttplug_server_device_config/build-config/buttplug-device-config-v5.json
++++ b/crates/buttplug_server_device_config/build-config/buttplug-device-config-v5.json
+@@ -1,7 +1,7 @@
+ {
+   "version": {
+     "major": 5,
+-    "minor": 57
++    "minor": 58
+   },
+   "protocols": {
+     "activejoy": {
+@@ -1571,7 +1571,8 @@
+               "GK25",
+               "AC695X_1(BLE)",
+               "GX33",
+-              "WSXK"
++              "WSXK",
++              "K133"
+             ],
+             "services": {
+               "00001000-0000-1000-8000-00805f9b34fb": {
+@@ -4312,6 +4313,59 @@
+             "WSXK"
+           ],
+           "name": "Galaku Starry Sky CUP"
++        },
++        {
++          "features": [
++            {
++              "description": "vibrate",
++              "id": "44a3bf69-7c32-4118-a506-f62bc55c0686",
++              "index": 0,
++              "output": {
++                "vibrate": {
++                  "value": [
++                    0,
++                    100
++                  ]
++                }
++              }
++            },
++            {
++              "description": "Suction Pump",
++              "id": "39718e27-896a-49fa-afd1-0a2f8cbd37ce",
++              "index": 1,
++              "output": {
++                "constrict": {
++                  "value": [
++                    0,
++                    100
++                  ]
++                }
++              }
++            },
++            {
++              "description": "battery Level",
++              "id": "7eedde3a-28d3-45d0-80b6-d0e78d50a9aa",
++              "index": 2,
++              "input": {
++                "battery": {
++                  "command": [
++                    "Read"
++                  ],
++                  "value": [
++                    [
++                      0,
++                      100
++                    ]
++                  ]
++                }
++              }
++            }
++          ],
++          "id": "b5bb69b5-f3b1-4fae-aa41-09fa12d91df2",
++          "identifier": [
++            "K133"
++          ],
++          "name": "Galaku Peach Air"
+         }
+       ],
+       "defaults": {
+diff --git a/crates/buttplug_server_device_config/device-config/protocols/galaku.yml b/crates/buttplug_server_device_config/device-config/protocols/galaku.yml
+index 5f8d9e5b..a6c84563 100644
+--- a/crates/buttplug_server_device_config/device-config/protocols/galaku.yml
++++ b/crates/buttplug_server_device_config/device-config/protocols/galaku.yml
+@@ -1615,6 +1615,37 @@ configurations:
+         - Read
+     index: 1
+   id: 938f9e14-3d1d-4778-821a-a1c17bb42936
++- identifier:
++  - K133
++  name: Galaku Peach Air
++  features:
++  - description: vibrate
++    id: 44a3bf69-7c32-4118-a506-f62bc55c0686
++    output:
++      vibrate:
++        value:
++        - 0
++        - 100
++    index: 0
++  - description: Suction Pump
++    id: 39718e27-896a-49fa-afd1-0a2f8cbd37ce
++    output:
++      constrict:
++        value:
++        - 0
++        - 100
++    index: 1
++  - description: battery Level
++    id: 7eedde3a-28d3-45d0-80b6-d0e78d50a9aa
++    input:
++      battery:
++        value:
++        - - 0
++          - 100
++        command:
++        - Read
++    index: 2
++  id: b5bb69b5-f3b1-4fae-aa41-09fa12d91df2
+ communication:
+ - btle:
+     names:
+@@ -1732,6 +1763,7 @@ communication:
+     - AC695X_1(BLE)
+     - GX33
+     - WSXK
++    - K133
+     services:
+       00001000-0000-1000-8000-00805f9b34fb:
+         tx: 00001001-0000-1000-8000-00805f9b34fb
+diff --git a/crates/buttplug_server_device_config/device-config/version.yaml b/crates/buttplug_server_device_config/device-config/version.yaml
+index 23b5e13d..0b2b0cc1 100644
+--- a/crates/buttplug_server_device_config/device-config/version.yaml
++++ b/crates/buttplug_server_device_config/device-config/version.yaml
+@@ -1,3 +1,3 @@
+ version:
+   major: 5
+-  minor: 57
++  minor: 58

@@ -26,6 +26,11 @@ export const fr: { [K in keyof typeof en]: Message } = {
   "home.scanQr": "Scanner le QR",
   "home.invalidUrl": "URL invalide",
   "home.nameAuto": "Automatique : nom du serveur",
+  "index.saved": "Index",
+  "index.servers": "Serveurs",
+  "index.subtitle": "Index · {host}",
+  "index.delete": "Supprimer l’index ?",
+  "index.notFound": "Index introuvable",
 
   "session.notFound": "Introuvable",
   "session.unavailable": "Indisponible",
@@ -45,6 +50,7 @@ export const fr: { [K in keyof typeof en]: Message } = {
   "session.stopAll": "Tout arrêter",
   "session.battery": "Batterie {percent} %",
   "session.group": "Groupe",
+  "session.groupDescription": "Description du groupe",
   "session.punishedNow": "En punition",
   // Punishment vote
   "punishVote.start": "Voter une punition",
@@ -86,6 +92,7 @@ export const fr: { [K in keyof typeof en]: Message } = {
   "output.Led": "Lumière {n}",
 
   "hub.cover": "Couverture de {name}",
+  "hub.description": "Description de l'esclave",
   "hub.control": "Contrôler {name}",
   "hub.devices": { one: "{count} appareil", other: "{count} appareils" },
   "hub.voting": "Vote en cours",

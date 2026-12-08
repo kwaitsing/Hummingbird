@@ -12,11 +12,22 @@ export const parseName = (value: string): string | null => {
   return length >= 1 && length <= NAME_MAX ? name : null;
 };
 
+// Optional profile description shown to the masters: trimmed, CRLF/CR become LF, at most 200 code points (0 clears it).
+// Same rules as the server's parseBridgeDescription.
+export const DESCRIPTION_MAX = 200;
+export const parseDescription = (value: string): string | null => {
+  const text = value.replace(/\r\n?/g, "\n").trim();
+  if (/[\u0000-\u0008\u000B-\u001F\u007F]/.test(text)) return null;
+  return Array.from(text).length <= DESCRIPTION_MAX ? text : null;
+};
+
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export interface StoredProfile {
   name: string | null;
   cover: Blob | null;
+  /** Optional; profiles stored before descriptions existed have none. */
+  description?: string;
 }
 
 // Where the profile is kept between sessions. The app supplies an IndexedDB-backed store; tests supply a memory one.
@@ -70,7 +81,11 @@ export class Hub {
   private bridgeHttp: string | null = null;
   /** Name of the hub channel (set on the server dashboard). Null on direct channels, while unlinked, or from older servers. */
   hubName: string | null = null;
+  /** Description of the hub channel (set on the server dashboard). Null like `hubName`; "" when the hub has none. */
+  hubDescription: string | null = null;
   name: string | null = null;
+  /** This slave's profile description for the masters ("" when none). */
+  description = "";
   cover: Blob | null = null;
   profileReady = false;
   onProfileReady: () => void = () => {};
@@ -104,17 +119,24 @@ export class Hub {
     const stored = await this.store.get();
     this.name = stored?.name ?? null;
     this.cover = stored?.cover ?? null;
+    this.description = stored?.description ?? "";
     this.change();
   };
 
-  private persist = () => this.store.put({ name: this.name, cover: this.cover }).catch((error) => this.notify(errorText(error)));
+  private persist = () => this.store.put({ name: this.name, cover: this.cover, description: this.description }).catch((error) => this.notify(errorText(error)));
+
+  // The profile frame: the name, plus the description (sent even when empty, so clearing it reaches the server).
+  private sendProfile = () => {
+    if (this.name !== null) this.send({ type: "profile", name: this.name, description: this.description });
+  };
 
   // Called on every welcome. `bridgeId` is null for a direct channel.
-  welcome = (bridgeId: string | null, hubName: string | null = null, bridgeHttp: string | null = null) => {
+  welcome = (bridgeId: string | null, hubName: string | null = null, bridgeHttp: string | null = null, hubDescription: string | null = null) => {
     this.coverUploaded = false;
     this.bridgeId = bridgeId;
     this.bridgeHttp = bridgeHttp;
     this.hubName = bridgeId === null ? null : hubName;
+    this.hubDescription = bridgeId === null ? null : hubDescription;
     this.request = null;
     this.punishing = null;
     // Tasks belong to the server link: a new link (new bridge id) starts with none.
@@ -124,7 +146,7 @@ export class Hub {
     this.profileReady = false;
     this.change();
     if (bridgeId === null) return;
-    if (this.name !== null) this.send({ type: "profile", name: this.name });
+    this.sendProfile();
     if (this.cover) void this.uploadCover(this.cover).then(() => this.completeProfile()).catch((error) => this.notify(errorText(error)));
   };
 
@@ -134,6 +156,7 @@ export class Hub {
     this.bridgeId = null;
     this.bridgeHttp = null;
     this.hubName = null;
+    this.hubDescription = null;
     this.profileReady = false;
     this.request = null;
     this.punishing = null;
@@ -181,7 +204,11 @@ export class Hub {
       }
       this.change();
     } else if (m.type === "hub.name") {
-      if (this.bridgeId !== null) this.hubName = String(m.name);
+      // Also carries the hub description (validated by parseLinkMessage); older servers send only the name.
+      if (this.bridgeId !== null) {
+        this.hubName = String(m.name);
+        if (typeof m.description === "string") this.hubDescription = m.description;
+      }
       this.change();
     }
   };
@@ -192,9 +219,22 @@ export class Hub {
     if (name === null) return false;
     this.name = name;
     void this.persist();
-    if (this.bridgeId) this.send({ type: "profile", name });
+    if (this.bridgeId) this.sendProfile();
     this.change();
     this.completeProfile();
+    return true;
+  };
+
+  // Returns false when the description is too long or has control characters. Saved locally, and sent with the name
+  // (the server's profile frame needs one; without a name it goes out with the name later).
+  setDescription = (value: string): boolean => {
+    const description = parseDescription(value);
+    if (description === null) return false;
+    if (description === this.description) return true;
+    this.description = description;
+    void this.persist();
+    if (this.bridgeId) this.sendProfile();
+    this.change();
     return true;
   };
 

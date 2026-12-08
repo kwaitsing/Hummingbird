@@ -1,0 +1,23 @@
+{
+  "name": "buttplug-wasm-blob",
+  "version": "3.0.2-hummingbird.1",
+  "description": "Buttplug WASM server binary, rebuilt by Hummingbird with extra device profiles (see README.md)",
+  "license": "BSD-3-Clause",
+  "author": "Nonpolynomial Labs, LLC <kyle@nonpolynomial.com>",
+  "homepage": "https://buttplug.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/buttplugio/buttplug.git",
+    "directory": "wasm/packages/blob"
+  },
+  "type": "module",
+  "main": "./lib/buttplug-wasm-blob.mjs",
+  "module": "./lib/buttplug-wasm-blob.mjs",
+  "types": "./lib/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/src/index.d.ts",
+      "import": "./lib/buttplug-wasm-blob.mjs"
+    }
+  }
+}

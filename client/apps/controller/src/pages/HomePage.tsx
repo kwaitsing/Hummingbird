@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { QrScanner, useCollection } from "@hummingbird/core";
+import { parsePairingUrl, QrScanner, useCollection } from "@hummingbird/core";
 import {
   Button,
   CANDY_SWATCH,
@@ -9,6 +9,7 @@ import {
   cx,
   EmptyState,
   Fab,
+  Icon,
   IconButton,
   NativeDialog,
   Shape,
@@ -17,11 +18,13 @@ import {
   useToast,
 } from "@hummingbird/ui";
 import { addServer, refreshServerName, servers } from "../lib/servers";
+import { addIndex, indexes } from "../lib/indexes";
 import { isAutoNamed } from "../lib/server-name";
 import { useT } from "../i18n";
 
 export const HomePage = () => {
   const list = useCollection(servers);
+  const indexList = useCollection(indexes);
   const navigate = useNavigate();
   const location = useLocation();
   const dialogs = useDialogs();
@@ -54,6 +57,14 @@ export const HomePage = () => {
 
   const save = async () => {
     try {
+      // An index link opens the index: its rooms are joined from there.
+      const parsed = parsePairingUrl(url);
+      if (parsed.ok && parsed.pairing.kind === "index") {
+        const index = await addIndex(url);
+        setAdding(false);
+        navigate(`/i/${index.id}`);
+        return;
+      }
       const server = await addServer(url, name);
       setAdding(false);
       navigate(`/s/${server.id}`);
@@ -73,7 +84,34 @@ export const HomePage = () => {
         </Button>
       </div>
 
-      {list?.length === 0 && <EmptyState icon="link" label={t("home.noServers")} />}
+      {indexList && indexList.length > 0 && (
+        <section aria-label={t("index.saved")} className="flex flex-col gap-3">
+          <h2 className="text-xl font-extrabold">{t("index.saved")}</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {indexList.map(({ value: index }) => (
+              <Card key={index.id} className="flex items-center gap-3 p-4 shadow-elevation-1">
+                <Shape kind="cookie" className="size-13 bg-primary-container text-on-primary-container">
+                  <Icon name="layers" className="size-6" />
+                </Shape>
+                <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => navigate(`/i/${index.id}`, { viewTransition: true })}>
+                  <strong className="block truncate text-lg font-extrabold">{index.name}</strong>
+                  <span className="block truncate text-sm font-semibold text-on-surface-variant">{t("index.subtitle", { host: new URL(index.url).host })}</span>
+                </button>
+                <IconButton
+                  icon="delete"
+                  label={t("common.delete")}
+                  onClick={() => void (async () => {
+                    if (await dialogs.confirm(t("index.delete"), t("common.delete"), true)) await indexes.delete(index.id);
+                  })()}
+                />
+              </Card>
+            ))}
+          </div>
+          {(list?.length ?? 0) > 0 && <h2 className="text-xl font-extrabold">{t("index.servers")}</h2>}
+        </section>
+      )}
+
+      {list?.length === 0 && !indexList?.length && <EmptyState icon="link" label={t("home.noServers")} />}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {list?.map(({ value: server }, index) => (

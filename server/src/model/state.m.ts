@@ -1,5 +1,6 @@
 import { channels } from "@model/channel.m";
 import { configVersion } from "@model/config.m";
+import { emptySince } from "@model/index-room.m";
 import { devicesOf, getRoom, readyBridges, readyControllers, DIRECT_LINK_KEY, type Device } from "@model/hub.m";
 
 // Devices are exposed by value only. Links hold sockets, which must not reach JSON.
@@ -21,6 +22,8 @@ export const dashboardState = {
         const directLink = roomState?.links.get(DIRECT_LINK_KEY);
         return {
           ...channel,
+          // Temporary rooms: since when nobody has been connected (ms), or null; deleted after INDEX_ROOM_GRACE_MS.
+          ...(channel.index !== undefined ? { emptySince: emptySince(channel) } : {}),
           link:
             channel.kind === "direct" && directLink?.ready
               ? { agent: directLink.agent, connectedAt: directLink.connectedAt }
@@ -34,6 +37,7 @@ export const dashboardState = {
               ? readyBridges(roomState).map(link => ({
                   id: link.bridgeId,
                   name: link.name,
+                  description: link.description,
                   agent: link.agent,
                   connectedAt: link.connectedAt,
                   cover: link.cover !== null,

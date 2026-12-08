@@ -9,9 +9,9 @@ Success bodies are wrapped by the app as `{ "data": <value> }`; errors as `{ "er
 | --- | --- | --- | --- |
 | GET | `/api/auth` | – | `{ "ok": true }` |
 | GET | `/api/state` | – | `State` |
-| POST | `/api/channels` | `{ "name": string, "kind"?: "direct" \| "hub" }` (name 1–64 chars; kind defaults to `"direct"`) | `Channel` |
-| PATCH | `/api/channels/:id` | `{ "name": string }` | `Channel` (on a hub, pushes `hub.name` to its connected controllers and bridges) |
-| DELETE | `/api/channels/:id` | – | `{ "ok": true }` (closes sockets with 4002) |
+| POST | `/api/channels` | `{ "name": string, "kind"?: "direct" \| "hub" \| "index" }` (name 1–64 chars; kind defaults to `"direct"`; see [INDEX.md](INDEX.md) for `"index"`) | `Channel` |
+| PATCH | `/api/channels/:id` | `{ "name"?: string, "description"?: string }` (at least one field, otherwise 400; name 1–64 chars; description 0–500 code points after trimming, CRLF becomes LF, line breaks and tabs allowed, other control characters → 400; `""` clears it) | `Channel` (on a hub, a changed name or description pushes `hub.name` with both to its connected controllers and bridges) |
+| DELETE | `/api/channels/:id` | – | `{ "ok": true }` (closes sockets with 4002; works on temporary rooms too; deleting an index also deletes its rooms) |
 | POST | `/api/channels/:id/rotate` | `{ "which": "controller" \| "device" }` | `Channel` (closes affected sockets with 4002) |
 | POST | `/api/channels/:id/devices/:index/output` | `{ "feature": int, "output": OutputType, "value": int, "duration"?: int }` | `{ "ok": true }` |
 | POST | `/api/channels/:id/stop` | – | `{ "ok": true }` |
@@ -33,6 +33,9 @@ Unauthenticated:
 | GET | `/control/:controllerKey/cover/:bridgeId` | cover image (hub channels only, otherwise 401) |
 | GET | `/control/:controllerKey/photo/:requestId` | photo image, retained for 60 s after its verdict |
 | OPTIONS | `/bridge/*`, `/control/*` | CORS preflight, 204 |
+| GET | `/index/:indexKey` | index listing (index channels only; see [INDEX.md](INDEX.md)) |
+| POST | `/index/:indexKey/rooms` | create a temporary room |
+| OPTIONS | `/index/*` | CORS preflight, 204 |
 
 ## Types
 
@@ -49,12 +52,17 @@ interface Feature {
 interface Channel {
   id: string;            // uuid
   name: string;
-  kind: "direct" | "hub";
-  controllerKey: string; // 32 hex chars
-  deviceKey: string;     // 32 hex chars; the join key for a hub
+  description: string;   // "" when none; shown to masters and slaves of a hub (edited with PATCH)
+  kind: "direct" | "hub" | "index";
+  controllerKey: string; // 32 hex chars; unused for an index
+  deviceKey: string;     // 32 hex chars; the join key for a hub, the index key for an index
   createdAt: number;     // ms epoch
+  index?: string;        // temporary rooms only (memory, see INDEX.md): the id of their index
+  listed?: boolean;      // temporary rooms only: false for a private room
 }
 
+// `channels` lists stored channels first, then temporary rooms. A temporary room also has
+// `emptySince: number | null` (ms epoch since nobody is connected, null while someone is).
 interface ChannelState extends Channel {
   link: null | { agent: string; connectedAt: number };          // direct: the end device link; always null for a hub
   controllers: { id: string; agent: string; connectedAt: number }[]; // after their hello
@@ -63,6 +71,7 @@ interface ChannelState extends Channel {
   bridges: {
     id: string;                          // 8 hex chars, assigned per connection
     name: string;
+    description: string;                 // the slave's profile description, "" when none
     agent: string;
     connectedAt: number;
     cover: boolean;

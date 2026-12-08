@@ -272,6 +272,61 @@ describe("Hummingbird controller protocol", () => {
     bridge.close();
   });
 
+  test("hub channel: slave profile description and hub description reach both sides", async () => {
+    const channel = await api("POST", "/channels", { name: "described", kind: "hub" });
+    expect(channel.description).toBe("");
+    await api("PATCH", `/channels/${channel.id}`, { description: "  House rules\r\nBe nice  " });
+
+    const bridge = await Peer.open(`${WS}/device/${channel.deviceKey}`);
+    bridge.send({ type: "hello", v: 1, agent: "test-bridge" });
+    const bridgeWelcome = await bridge.expect("welcome");
+    expect(bridgeWelcome).toMatchObject({ name: "described", description: "House rules\nBe nice" });
+    const bridgeId = String(bridgeWelcome.bridge);
+    bridge.send({ type: "profile", name: "Alice", description: " Likes tasks " });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
+    await fetch(`${HTTP}/bridge/${channel.deviceKey}/${String(bridgeWelcome.bridgeHttp)}/cover`, {
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+      body: png,
+    });
+
+    const { controller, welcome } = await helloController(String(channel.controllerKey));
+    expect(welcome).toMatchObject({
+      description: "House rules\nBe nice",
+      bridges: [{ id: bridgeId, name: "Alice", description: "Likes tasks" }],
+    });
+
+    // A name-only profile (older bridges) keeps the description; "" clears it.
+    bridge.send({ type: "profile", name: "Alicia" });
+    expect(await controller.expect("bridge")).toMatchObject({ bridge: { name: "Alicia", description: "Likes tasks" } });
+    bridge.send({ type: "profile", name: "Alicia", description: "" });
+    expect(await controller.expect("bridge")).toMatchObject({ bridge: { description: "" } });
+    bridge.send({ type: "profile", name: "Alicia", description: "x".repeat(201) });
+    expect(await bridge.expect("error")).toMatchObject({ code: "bad_message", ref: "profile" });
+
+    // Dashboard edits are pushed live to masters and slaves in the hub.name frame (known to older Slave apps).
+    await api("PATCH", `/channels/${channel.id}`, { description: "New rules" });
+    const pushed = { type: "hub.name", name: "described", description: "New rules" };
+    expect(await controller.expect("hub.name")).toEqual(pushed);
+    expect(await bridge.expect("hub.name")).toEqual(pushed);
+    const state = await api("GET", "/state");
+    const listed = (state.channels as Frame[]).find(entry => entry.id === channel.id)!;
+    expect(listed).toMatchObject({ description: "New rules", bridges: [{ id: bridgeId, description: "" }] });
+
+    const patch = (body: unknown) =>
+      fetch(`${HTTP}/api/channels/${channel.id}`, {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await patch({})).status).toBe(400);
+    expect((await patch({ description: "x".repeat(501) })).status).toBe(400);
+    expect((await patch({ description: "bad\u0007" })).status).toBe(400);
+
+    controller.close();
+    bridge.close();
+  });
+
   test("old /buttplug links still redirect, but no longer speak Buttplug", async () => {
     const key = "0".repeat(32);
     const response = await fetch(`${HTTP}/buttplug/${key}`, { redirect: "manual" });

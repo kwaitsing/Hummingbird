@@ -401,6 +401,10 @@ main {
 details[open] > .md-disclosure-content {
   animation: md-fade-in 200ms var(--ease-effects);
 }
+/* Content that replaces other content in place (e.g. a card switching between modes) or shows up later. */
+.anim-fade-in {
+  animation: md-fade-in 200ms var(--ease-effects);
+}
 .md-card {
   animation: md-card-enter 380ms var(--ease-spring-default) backwards;
   transition: background-color 200ms var(--ease-effects), box-shadow 200ms var(--ease-effects);

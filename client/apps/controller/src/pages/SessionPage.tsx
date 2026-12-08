@@ -191,7 +191,7 @@ export const SessionPage = () => {
       </div>
 
       {gallery && hub && (
-        <HubHero name={hub.name} bridges={bridges} now={now} imageUrl={hub.imageUrl}
+        <HubHero name={hub.name} description={hub.description} bridges={bridges} now={now} imageUrl={hub.imageUrl}
           onOpen={(id) => {
             setPicker(null);
             setSearch({ bridge: id }, { viewTransition: true });

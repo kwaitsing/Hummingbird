@@ -22,7 +22,7 @@
 
 	# Backend API, controller and device WebSockets (upgrades are proxied automatically).
 	# /buttplug/* only serves old pairing links, which the backend redirects to the Master app.
-	@api path /api/* /healthz /control/* /buttplug/* /device/* /bridge/*
+	@api path /api/* /healthz /control/* /buttplug/* /device/* /bridge/* /index/*
 	handle @api {
 		reverse_proxy {$API_UPSTREAM:hummingbird:3000}
 	}

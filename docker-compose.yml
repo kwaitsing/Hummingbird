@@ -22,7 +22,7 @@ services:
       # SQLite database in a local directory next to this file (no Docker volume).
       - ./data:/data
 
-  # Dashboard + API edge (web/): serves the dashboard and proxies /api, /healthz, /control, /device, /bridge to hummingbird.
+  # Dashboard + API edge (web/): serves the dashboard and proxies /api, /healthz, /control, /device, /bridge, /index to hummingbird.
   web:
     build: ./web
     restart: unless-stopped

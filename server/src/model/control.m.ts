@@ -284,6 +284,7 @@ const handleHello = (roomState: Room, controller: Controller, message: Record<st
   controller.agent = agent;
   controller.ready = true;
   const hub = isHub(roomState);
+  const channel = channels.get(roomState.channelId);
   send(controller.socket, {
     type: "welcome",
     v: PROTOCOL_VERSION,
@@ -292,8 +293,9 @@ const handleHello = (roomState: Room, controller: Controller, message: Record<st
     config: configVersion,
     devices: deviceViews(roomState),
     // The channel name (dashboard) for both kinds; apps use it as the server's display name.
-    name: channels.get(roomState.channelId)?.name ?? "",
-    ...(hub ? { bridges: bridgeViews(roomState) } : {}),
+    name: channel?.name ?? "",
+    // The hub description (dashboard), shown to masters and slaves.
+    ...(hub ? { description: channel?.description ?? "", bridges: bridgeViews(roomState) } : {}),
   });
   // The task list follows the welcome as its own frame, so the welcome parsers stay unchanged.
   if (hub) send(controller.socket, { type: "tasks", tasks: taskViews(roomState) });

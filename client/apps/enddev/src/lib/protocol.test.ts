@@ -79,6 +79,18 @@ describe("hub messages", () => {
       expect(parseLinkMessage(encode({ type: "welcome", v: 1, bridge: "0a1b2c3d", bridgeHttp }))).toBeNull();
     }
   });
+  test("accepts the hub description on welcome and hub.name, up to 500 code points", () => {
+    for (const m of [
+      { type: "welcome", v: 1, bridge: "0a1b2c3d", bridgeHttp: "a".repeat(64), name: "Group", description: "" },
+      { type: "welcome", v: 1, bridge: "0a1b2c3d", bridgeHttp: "a".repeat(64), name: "Group", description: "🍑".repeat(500) },
+      { type: "hub.name", name: "Group", description: "Rules\nBe nice" },
+      { type: "hub.name", name: "Group" },
+    ]) expect(parseLinkMessage(encode(m))).toEqual(m);
+    for (const description of [7, null, "x".repeat(501)]) {
+      expect(parseLinkMessage(encode({ type: "hub.name", name: "Group", description }))).toBeNull();
+      expect(parseLinkMessage(encode({ type: "welcome", v: 1, bridge: "0a1b2c3d", bridgeHttp: "a".repeat(64), description }))).toBeNull();
+    }
+  });
   test("rejects a welcome with a malformed bridge id", () => {
     for (const bridge of ["", "0a1b2c3", "0a1b2c3dd", "0A1B2C3G", 12, null]) expect(parseLinkMessage(encode({ type: "welcome", v: 1, bridge }))).toBeNull();
   });
@@ -102,6 +114,16 @@ describe("hub messages", () => {
       { type: "verdict", request: "x", result: "maybe" },
       { type: "verdict", request: "x" },
     ]) expect(parseLinkMessage(encode(m))).toBeNull();
+  });
+  test("accepts every lock verdict and unlock the server sends", () => {
+    for (const m of [
+      { type: "lock.verdict", kind: "open", reason: "cleaning", result: "rejected" },
+      { type: "lock.verdict", kind: "extend", result: "approved", seconds: 3600 },
+      { type: "lock.verdict", kind: "unlock", reason: null, result: "rejected" },
+      { type: "lock.verdict", kind: "unlock", reason: null, result: "approved" },
+      { type: "lock.unlocked", reason: "timer" },
+      { type: "lock.unlocked", reason: "vote" },
+    ]) expect(parseLinkMessage(encode(m))).toEqual(m);
   });
   test("accepts punishment start and end", () => {
     expect(parseLinkMessage(encode({ type: "punish", until: 1796640030000 }))).toEqual({ type: "punish", until: 1796640030000 });
