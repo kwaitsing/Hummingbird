@@ -2,7 +2,13 @@ import { isInteger } from "@misc/guards";
 import type { Feature } from "@model/config.m";
 import type { Punishment } from "@model/punishment.m";
 
-export type Socket = { send(data: string): unknown; close(code?: number, reason?: string): unknown };
+// `ping` and `terminate` exist on Bun's server sockets; test doubles may leave them out.
+export type Socket = {
+  send(data: string): unknown;
+  close(code?: number, reason?: string): unknown;
+  ping?(): unknown;
+  terminate?(): unknown;
+};
 export type TimerHandle = ReturnType<typeof setTimeout>;
 
 export const READ_TIMEOUT_MS = 5000;
@@ -32,6 +38,8 @@ export interface PhotoRequest {
   cancelAnswer?: () => void;
   // Set when the answer deadline passed without an answer. The request is kept briefly so late uploads get 409.
   expired: boolean;
+  // While the bridge is away (hub-resume.m.ts) the answer wait is paused: the time that was left, else null.
+  pausedAnswerMs: number | null;
   // Scheduled for the vote deadline while voting, then for photo retention after the verdict.
   timer?: TimerHandle;
 }
@@ -103,6 +111,11 @@ export interface Link {
   coverVersion: number;
   pending: PhotoRequest | null;
   punishment: Punishment | null;
+  // Set (ms) when the socket dropped and the link waits for the slave to resume (hub-resume.m.ts), else null. The link
+  // keeps its id, profile, tasks and requests meanwhile; its toys are gone until the slave announces them again.
+  away: number | null;
+  // Punishment time left when it was paused for an absence (ms); it continues on resume. 0 when none.
+  pausedPunishMs: number;
 }
 
 export type BridgeLink = Link & { bridgeId: string };
@@ -132,6 +145,8 @@ export interface Controller {
   ready: boolean;
   timer?: TimerHandle;
   subscriptions: Set<string>;
+  // Last frame or WebSocket pong from this master (ms). A master silent for too long is dropped (sweepControllers).
+  lastSeen: number;
 }
 
 interface PendingRead {
@@ -195,6 +210,8 @@ export const room = (channelId: string): Room => {
 
 export const getRoom = (channelId: string) => rooms.get(channelId);
 
+export const allRooms = () => [...rooms.values()];
+
 export const dropEmptyRoom = (channelId: string, expected: Room) => {
   if (
     rooms.get(channelId) === expected &&
@@ -251,8 +268,12 @@ export const isBridgeLink = (link: Link): link is BridgeLink => link.bridgeId !=
 
 export const linkKeyOf = (link: Link) => link.bridgeId ?? "";
 
-// The slave link of a single (direct) channel, if any.
-export const singleLink = (roomState: Room): Link | undefined => [...roomState.links.values()].find(link => link.single);
+// The slave link of a single (direct) channel, if any. A new connection is attached before its hello decides whether it
+// resumes or replaces the current slave, so a handshaken link wins over one still in its handshake.
+export const singleLink = (roomState: Room): Link | undefined => {
+  const links = [...roomState.links.values()].filter(link => link.single);
+  return links.find(link => link.ready) ?? links[0];
+};
 
 export const isLinkOpen = (roomState: Room, link: Link) => roomState.links.get(linkKeyOf(link)) === link;
 

@@ -306,11 +306,11 @@ export const TaskList = ({ bridge }: { bridge: HubBridge }) => {
 export const TaskVoteBanner = () => {
   const hub = useHub();
   const t = useT();
-  // Answered ballots, keyed by task id and phase, so a task's review is asked even after its proposal was answered.
   // Answered ballots stay up (showing the choice, changeable) until the vote resolves or the master dismisses them.
-  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  // Dismissals are keyed by task id and phase, so a task's review is asked even after its proposal was dismissed.
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
-  const ballots = hub && hub.mode === "hub"
+  // No ballot while offline: it could not be sent, and the tasks may be stale until the next welcome.
+  const ballots = hub && hub.mode === "hub" && hub.connected
     ? [
       ...votingTasks(hub.tasks)
         .filter((task) => task.by !== hub.controller)
@@ -328,11 +328,9 @@ export const TaskVoteBanner = () => {
   const rejectCount = review ? task.review?.reject ?? 0 : task.reject;
   const title = review ? t("task.reviewFor", { name }) : t("task.voteFor", { name });
 
-  const vote = (approve: boolean) => {
-    hub.vote(task.id, approve);
-    setChoices((previous) => new Map(previous).set(ballot.key, approve));
-  };
-  const mine = choices.get(ballot.key);
+  const vote = (approve: boolean) => hub.vote(task.id, approve);
+  // This master's ballot as the server counted it (kept across reconnects; a lost vote does not show as cast).
+  const mine = (review ? hub.ballots.reviews : hub.ballots.tasks)[task.id];
   const dismiss = () => setDismissed((previous) => new Set(previous).add(ballot.key));
 
   return (

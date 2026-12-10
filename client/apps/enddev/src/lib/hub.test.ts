@@ -202,3 +202,42 @@ describe("hub state", () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe("resume after a dropped connection", () => {
+  const task = { id: "t1", text: "Stretch", status: "assigned", assignedAt: 1, due: null, photo: false, reviewDeadline: null };
+
+  test("the same link comes back with its tasks, quietly; the resume id goes into the hello", () => {
+    const { hub, notices } = setup();
+    hub.welcome("0a1b2c3d", null, "a".repeat(64));
+    hub.handle({ type: "task", task });
+    hub.handle({ type: "photo.request", request: "r1", deadline: 100 });
+    expect(notices.length).toBe(1);
+    const alerts: string[] = [];
+    hub.alert = (alert) => alerts.push(alert.tag);
+
+    hub.reset();
+    expect(hub.tasks).toEqual([]);
+    expect(hub.resumeId).toBe("a".repeat(64));
+
+    hub.welcome("0a1b2c3d", null, "a".repeat(64));
+    expect(hub.tasks.map((candidate) => candidate.id)).toEqual(["t1"]);
+    // The server re-sends both: no new alerts.
+    hub.handle({ type: "task", task });
+    hub.handle({ type: "photo.request", request: "r1", deadline: 200 });
+    expect(alerts).toEqual([]);
+    expect(notices.length).toBe(1);
+    expect(hub.request?.deadline).toBe(200);
+  });
+
+  test("a new link (grace period over) starts empty, and a new pairing forgets the old link", () => {
+    const { hub } = setup();
+    hub.welcome("0a1b2c3d", null, "a".repeat(64));
+    hub.handle({ type: "task", task });
+    hub.reset();
+    hub.welcome("99999999", null, "b".repeat(64));
+    expect(hub.tasks).toEqual([]);
+    hub.reset();
+    hub.forgetResume();
+    expect(hub.resumeId).toBeNull();
+  });
+});

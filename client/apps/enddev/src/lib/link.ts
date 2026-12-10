@@ -1,4 +1,5 @@
 import { APP_VERSION, collection, loadServerVersion, parsePairingUrl, setServerVersion, shareLink } from "@hummingbird/core";
+import { serverClock } from "@hummingbird/core/clock";
 import { t } from "../i18n";
 import { Bridge } from "./bridge";
 import { Hub } from "./hub";
@@ -53,7 +54,7 @@ export class Link {
     await links.put("server", result.pairing.url); this.connect(result.pairing.url);
   };
   restore = async () => { const generation = this.generation; const url = await links.get("server"); if (url && generation === this.generation) this.connect(url); };
-  unpair = async () => { this.stopLocal(); this.generation++; this.cancelRetry(); this.ws?.close(); this.ws = undefined; this.heartbeat = undefined; this.url = undefined; this.status = "unpaired"; setServerVersion(null); this.failControllerWaiters(t("notLinked")); this.hub.reset(); this.bridge.forgetLostToys(); await links.delete("server"); this.change(); };
+  unpair = async () => { this.stopLocal(); this.generation++; this.cancelRetry(); this.ws?.close(); this.ws = undefined; this.heartbeat = undefined; this.url = undefined; this.status = "unpaired"; setServerVersion(null); this.failControllerWaiters(t("notLinked")); this.hub.reset(); this.hub.forgetResume(); this.bridge.forgetLostToys(); await links.delete("server"); this.change(); };
   // Asks the bridge's channel for its controller key and returns a pairing address and a shareable link.
   requestController = () => new Promise<ControllerLink>((resolve, reject) => {
     const url = this.url;
@@ -114,6 +115,9 @@ export class Link {
     const result = parsePairingUrl(url, "device"); if (!result.ok) return;
     if (this.ws) this.stopLocal();
     this.hub.reset();
+    // Another server or pairing: nothing to resume there.
+    this.hub.forgetResume();
+    serverClock.reset();
     const generation = ++this.generation; this.cancelRetry(); this.ws?.close(); this.url = result.pairing.url; this.attempt = 0;
     void this.refreshVersion();
     const open = () => {
@@ -121,13 +125,18 @@ export class Link {
       this.status = "connecting"; this.change();
       const ws = new WebSocket(this.url); this.ws = ws;
       const heartbeat = newHeartbeat(Date.now()); this.heartbeat = heartbeat;
+      let helloAt = Date.now();
       void this.beat(ws, heartbeat, () => { ws.onclose = null; ws.onmessage = null; ws.close(); lost(ws, 1006); });
-      ws.onopen = () => { if (generation === this.generation && this.ws === ws) this.send({ type: "hello", v: 1, agent: `Hummingbird-enddev/${APP_VERSION} ${navigator.userAgent.slice(0, 75)}`.slice(0, 128), ...(this.hub.lock.token ? { slave: this.hub.lock.token } : {}) }); };
+      ws.onopen = () => { helloAt = Date.now(); if (generation === this.generation && this.ws === ws) this.send({ type: "hello", v: 1, agent: `Hummingbird-enddev/${APP_VERSION} ${navigator.userAgent.slice(0, 75)}`.slice(0, 128), ...(this.hub.lock.token ? { slave: this.hub.lock.token } : {}), ...(this.hub.resumeId ? { resume: this.hub.resumeId } : {}) }); };
       ws.onmessage = (event) => {
         if (generation !== this.generation || this.ws !== ws) return;
-        heartbeat.lastSeen = Date.now();
+        const receivedAt = Date.now();
+        heartbeat.lastSeen = receivedAt;
         const m = parseLinkMessage(event.data);
         if (!m) { ws.close(4003, "bad message"); return; }
+        // Server time in welcome and pong: deadlines and countdowns follow the server's clock, like the masters'.
+        if (typeof m.now === "number" && m.type === "welcome") serverClock.note(m.now, helloAt, receivedAt);
+        else if (typeof m.now === "number" && m.type === "pong" && heartbeat.lastPing !== null) serverClock.note(m.now, heartbeat.lastPing, receivedAt);
           if (m.type === "welcome" && m.v === 1) { heartbeat.ready = true; this.status = "linked"; this.attempt = 0; this.change(); this.hub.welcome(typeof m.bridge === "string" ? m.bridge : null, typeof m.name === "string" ? m.name : null, typeof m.bridgeHttp === "string" ? m.bridgeHttp : null, typeof m.description === "string" ? m.description : null, m.single === true); if (!this.hub.profileRequired) this.bridge.announceAll(); this.bridge.reconnectLostToys(); }
           else if (m.type === "ping") this.send({ type: "pong" });
           else if (m.type === "error") console.error("Server error", m.code, m.message);

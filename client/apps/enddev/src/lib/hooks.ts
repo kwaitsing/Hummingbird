@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { serverNow } from "@hummingbird/core/clock";
 
-// Current time in ms, refreshed every `interval` ms. Drives countdowns.
+// Current server time in ms (estimated from the link's welcome and pongs), refreshed every `interval` ms. Drives
+// countdowns, so they end when the server's deadlines do whatever the phone's clock says.
 export const useNow = (interval: number): number => {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), interval);
+    const id = window.setInterval(() => setNow(serverNow()), interval);
     return () => window.clearInterval(id);
   }, [interval]);
   return now;

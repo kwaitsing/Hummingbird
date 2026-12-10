@@ -1,3 +1,4 @@
+import { serverNow } from "@hummingbird/core/clock";
 import { t } from "../i18n";
 import { COVER_EDGE, PHOTO_EDGE, processImage } from "./image";
 import { LockClient } from "./lock";
@@ -107,6 +108,16 @@ export class Hub {
   punishing: number | null = null;
   /** Tasks the masters voted to give this slave, oldest first. */
   tasks: SlaveTask[] = [];
+  /**
+   * What the last link had, kept across a dropped connection: the server keeps a slave's place for a grace period, and a
+   * hello with `resume` (the last private HTTP id) gets the same link back. Then the welcome has the same bridge id,
+   * the task list comes back without "new task" alerts, and the re-sent photo request does not buzz again.
+   */
+  private previous: { bridgeId: string | null; bridgeHttp: string | null; tasks: SlaveTask[]; requestId: string | null } | null = null;
+  /** The private HTTP id to resume with (`hello.resume`), or null. */
+  get resumeId(): string | null {
+    return this.previous?.bridgeHttp ?? null;
+  }
   change: () => void = () => {};
   notify: (message: string) => void = () => {};
   /** System notification for what needs the slave while the app is in the background (see native/alerts.ts). */
@@ -148,15 +159,19 @@ export class Hub {
   // Called on every welcome. `bridgeId` is null for a direct channel; `bridgeHttp` is null without a profile.
   welcome = (bridgeId: string | null, hubName: string | null = null, bridgeHttp: string | null = null, hubDescription: string | null = null, single = false) => {
     this.coverUploaded = false;
+    // The same link again (resumed within the server's grace period): its tasks come back; the server re-sends them,
+    // as updates. A new link (new bridge id) starts with none.
+    const resumed = this.previous !== null && bridgeHttp !== null && this.previous.bridgeHttp === bridgeHttp && this.previous.bridgeId === bridgeId;
     this.bridgeId = bridgeId;
     this.single = single;
     this.bridgeHttp = bridgeHttp;
     this.hubName = bridgeId === null ? null : hubName;
     this.hubDescription = bridgeId === null ? null : hubDescription;
     this.request = null;
+    this.resumedRequestId = resumed ? this.previous?.requestId ?? null : null;
     this.punishing = null;
-    // Tasks belong to the server link: a new link (new bridge id) starts with none.
-    this.tasks = [];
+    this.tasks = resumed ? this.previous?.tasks ?? [] : [];
+    this.previous = null;
     // The server sends the lock state right after the welcome.
     this.lock.reset();
     this.profileReady = false;
@@ -166,8 +181,11 @@ export class Hub {
     if (this.cover) void this.uploadCover(this.cover).then(() => this.completeProfile()).catch((error) => this.notify(errorText(error)));
   };
 
-  // Called when the link closes. Stored profile data stays.
+  // Called when the link closes. Stored profile data stays; the link's state is kept aside in case it resumes.
   reset = () => {
+    if (this.bridgeHttp !== null) {
+      this.previous = { bridgeId: this.bridgeId, bridgeHttp: this.bridgeHttp, tasks: this.tasks, requestId: this.request?.id ?? null };
+    }
     this.coverUploaded = false;
     this.bridgeId = null;
     this.single = false;
@@ -183,12 +201,26 @@ export class Hub {
     this.change();
   };
 
+  /** Paired with another server, or unpaired: there is no link to resume. */
+  forgetResume = () => {
+    this.previous = null;
+    this.resumedRequestId = null;
+  };
+
+  // The photo request this slave had open before its link resumed; the server sends it again (with a new deadline).
+  private resumedRequestId: string | null = null;
+
   handle = (m: Wire) => {
     if (this.lock.handle(m)) return;
     if (m.type === "photo.request") {
-      this.request = { id: String(m.request), deadline: Number(m.deadline), sending: false, sent: false };
-      vibrate([300, 150, 300]);
-      this.alert({ tag: PHOTO_ALERT, title: t("photoRequest"), text: t("alertPhotoRequest") });
+      const id = String(m.request);
+      this.request = { id, deadline: Number(m.deadline), sending: false, sent: false };
+      // A request re-sent after a resume was already announced.
+      if (id !== this.resumedRequestId) {
+        vibrate([300, 150, 300]);
+        this.alert({ tag: PHOTO_ALERT, title: t("photoRequest"), text: t("alertPhotoRequest") });
+      }
+      this.resumedRequestId = null;
       this.change();
     } else if (m.type === "photo.timeout") {
       if (this.request?.id === m.request) {
@@ -366,7 +398,7 @@ export class Hub {
     const base = this.base();
     const bridgeHttp = this.bridgeHttp;
     if (!current || current.sending || current.sent || !bridgeHttp || !base) return;
-    if (Date.now() >= current.deadline) {
+    if (serverNow() >= current.deadline) {
       this.request = null;
       this.notify(t("tooLate"));
       this.change();

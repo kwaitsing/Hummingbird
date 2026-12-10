@@ -73,6 +73,7 @@ const BridgeView = ({
             {t("slaves.devicesCount", { count: bridge.devices.length })}
           </Chip>
           <PunishChip until={bridge.punishing} />
+          {bridge.away != null && <Chip small tone="outline">{t("slaves.away")}</Chip>}
         </div>
         {bridge.description && (
           <p className="text-sm break-words whitespace-pre-line text-on-surface-variant">{bridge.description}</p>

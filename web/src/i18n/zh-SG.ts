@@ -70,6 +70,7 @@ export const zhSG: { [K in keyof typeof en]: Message } = {
   "slaves.devicesCount": "玩具 {count}",
   "slaves.kick": "踢出 {name}",
   "slaves.punishing": "惩罚中 {seconds} 秒",
+  "slaves.away": "重新连接中…",
 
   "device.fallbackName": "玩具",
   "device.sliderLabel": "{device} {output}",

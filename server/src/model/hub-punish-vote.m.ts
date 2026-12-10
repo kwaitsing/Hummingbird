@@ -160,6 +160,15 @@ export const sendPunishVote = (roomState: Room, controller: Controller) => {
   if (roomState.punishVote) send(controller.socket, { type: "punish.vote", vote: punishVoteView(roomState.punishVote) });
 };
 
+// This master's ballot in the running punishment vote: vote id → chosen bridge id, or (yes/no votes) true to punish
+// and false to spare. Empty when there is no vote or no ballot.
+export const punishBallots = (roomState: Room, controllerId: string) => {
+  const vote = roomState.punishVote;
+  const choice = vote?.choices.get(controllerId);
+  if (!vote || choice === undefined) return {};
+  return { [vote.id]: vote.single ? choice !== "" : choice } as Record<string, string | boolean>;
+};
+
 // A master left: the vote may now be complete.
 export const punishVoteControllerLeft = (roomState: Room) => closeIfEveryoneVoted(roomState);
 

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useToast } from "@hummingbird/ui";
 import { useControlChannel } from "./session";
+import { nextBallotSeq } from "./ballot-seq";
 import { useHub } from "./hub";
 import { t } from "../i18n";
 import {
@@ -93,8 +94,9 @@ export const PunishVoteProvider = ({ children }: { children: ReactNode }) => {
   const pick = useCallback(
     (bridge: string) => {
       const vote = current.current.vote;
-      if (!vote || !sendOrWarn({ type: "punish.vote", vote: vote.id, bridge })) return;
-      update(pickPunishCandidate(current.current, bridge));
+      const seq = nextBallotSeq();
+      if (!vote || !sendOrWarn({ type: "punish.vote", vote: vote.id, bridge, ballot: seq })) return;
+      update(pickPunishCandidate(current.current, bridge, seq));
     },
     [sendOrWarn, update],
   );
@@ -102,8 +104,9 @@ export const PunishVoteProvider = ({ children }: { children: ReactNode }) => {
   const decide = useCallback(
     (approve: boolean) => {
       const vote = current.current.vote;
-      if (!vote?.single || !sendOrWarn({ type: "punish.vote", vote: vote.id, approve })) return;
-      update(decidePunish(current.current, approve));
+      const seq = nextBallotSeq();
+      if (!vote?.single || !sendOrWarn({ type: "punish.vote", vote: vote.id, approve, ballot: seq })) return;
+      update(decidePunish(current.current, approve, seq));
     },
     [sendOrWarn, update],
   );

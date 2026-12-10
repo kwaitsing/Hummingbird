@@ -58,15 +58,43 @@ export const createLinkPunishment = (roomState: Room, link: Link) =>
     () => finish(roomState, link),
   );
 
-// Starts a punishment, or extends the running one to the later end time.
-export const startPunishment = (roomState: Room, link: Link, seconds: number) => {
-  if (!link.punishment || !link.bridgeId) return;
-  const entering = link.punishment.until() === 0;
-  const until = link.punishment.start(seconds);
+// The slave went away (hub-resume.m.ts): the punishment stops without ending and keeps the time that was left, so going
+// offline does not run it out. Masters see the bridge without `punishing` until it resumes.
+export const pausePunishment = (link: Link) => {
+  const until = link.punishment?.until() ?? 0;
+  if (!until) return;
+  link.pausedPunishMs = Math.max(link.pausedPunishMs, until - Date.now());
+  link.punishment!.cancel();
+};
+
+// The slave is back: the paused punishment continues for the time that was left (no new lock extension vote).
+export const resumePunishment = (roomState: Room, link: Link) => {
+  const left = link.pausedPunishMs;
+  link.pausedPunishMs = 0;
+  if (left <= 0 || !link.punishment) return;
+  announcePunishment(roomState, link, link.punishment.start(left / 1000));
+};
+
+const announcePunishment = (roomState: Room, link: Link, until: number) => {
   // `devices` lists every toy of this slave that the bursts drive (all of them, not just one).
   send(link.socket, { type: "punish", until, devices: devicesOf(roomState, link).map(device => device.id) });
   broadcastControllers(roomState, { type: "punish", bridge: link.bridgeId, until });
   publishBridge(roomState, link);
+};
+
+// Starts a punishment, or extends the running one to the later end time. A slave that is away gets it on resume.
+export const startPunishment = (roomState: Room, link: Link, seconds: number) => {
+  if (!link.punishment || !link.bridgeId) return;
+  if (link.away !== null) {
+    const entering = link.pausedPunishMs === 0;
+    link.pausedPunishMs = Math.max(link.pausedPunishMs, seconds * 1000);
+    publishBridge(roomState, link);
+    if (entering) lockPunished(roomState, link);
+    return;
+  }
+  const entering = link.punishment.until() === 0;
+  const until = link.punishment.start(seconds);
+  announcePunishment(roomState, link, until);
   // Entering punish mode with a chastity lock on starts the masters' vote on extending it.
   if (entering) lockPunished(roomState, link);
 };

@@ -30,6 +30,15 @@ const readPublicUrl = (value: string | undefined): string | null => {
   return parsed.origin;
 };
 
+// A non-negative integer of milliseconds, or the default when unset or empty. Throws at import time otherwise.
+const readMs = (name: string, value: string | undefined, fallback: number): number => {
+  const raw = value?.trim() ?? "";
+  if (!raw) return fallback;
+  const ms = Number(raw);
+  if (!Number.isSafeInteger(ms) || ms < 0) throw new Error(`Invalid ${name}: must be a whole number of milliseconds ≥ 0 (got ${JSON.stringify(raw)})`);
+  return ms;
+};
+
 const generatedToken = !process.env.ADMIN_TOKEN;
 export const env = {
   HOST: process.env.HOST || "0.0.0.0",
@@ -44,6 +53,9 @@ export const env = {
   // How long a temporary room of an index channel may stay empty (no master, no slave) before it is deleted.
   // Milliseconds; defaults to 10 minutes.
   INDEX_ROOM_GRACE_MS: Number(process.env.INDEX_ROOM_GRACE_MS || 600000),
+  // How long a slave whose connection dropped keeps its place (id, tasks, photo request, paused punishment) while it
+  // reconnects. Milliseconds; defaults to 60 s. 0 drops a slave as soon as its socket closes.
+  SLAVE_RESUME_GRACE_MS: readMs("SLAVE_RESUME_GRACE_MS", process.env.SLAVE_RESUME_GRACE_MS, 60000),
 };
 
 if (generatedToken) console.log(`Generated ADMIN_TOKEN: ${env.ADMIN_TOKEN}`);

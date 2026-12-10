@@ -28,7 +28,7 @@ Device indexes are unique across the whole hub. Each (bridge, local device id) p
 ## Bridge identity, profile and cover (memory only)
 
 - Each hub link gets a public `bridgeId` (8 hex characters) and an independent private HTTP ID (32 random bytes, 64 hex characters). Its Slave `welcome` contains `"bridge": "<publicId>"`, `"bridgeHttp": "<privateId>"`, and the hub's dashboard name as `"name"`. A direct channel's link gets `bridgeHttp` too (for its cover), but no `bridge`, `name` or `description`. Only public IDs appear in Master/dashboard views and commands.
-- All `/bridge/<joinKey>/<bridgeId>/...` route examples below use the **private `welcome.bridgeHttp` value** in the `<bridgeId>` position, not the public `welcome.bridge` value. The shared join key alone, or paired with a public ID, cannot access a Slave's HTTP resources. Private IDs are per connection, expire on disconnect/kick/key rotation, and are rechecked after uploads finish. Clients must use the updated welcome format; there is no fallback accepting public IDs.
+- All `/bridge/<joinKey>/<bridgeId>/...` route examples below use the **private `welcome.bridgeHttp` value** in the `<bridgeId>` position, not the public `welcome.bridge` value. The shared join key alone, or paired with a public ID, cannot access a Slave's HTTP resources. Private IDs are per link: they stay valid while the slave is away within the resume grace period (and are kept when it resumes, see [Slave resume](#slave-resume)), expire when the link is removed (grace period over, kick, key rotation), and are rechecked after uploads finish. Clients must use the updated welcome format; there is no fallback accepting public IDs.
 - A Slave can request the controller key (`controller.request`) and invite Masters by QR/link on a hub as well as a direct channel. This grants full channel-wide Master access, but does not reveal another Slave's private HTTP ID or persistent slave token.
 - Hub name: the channel name set on the dashboard. Both bridges and controllers get it in `welcome` (`name`), and every ready bridge and controller gets `{ "type": "hub.name", "name": "<name>", "description": "<description>" }` when it is renamed (`PATCH /api/channels/:id`). The Slave app shows it below its profile; the Master app shows it in the hero of the slave gallery and uses it as the saved server's display name (unless the user named the server; see `GET /control/<controllerKey>/info` in [API.md](API.md)).
 - Hub description: free text set on the dashboard (`PATCH /api/channels/:id` with `description`, 0–500 code points; see [API.md](API.md)), stored with the channel in SQLite. Bridges and controllers get it in `welcome` (`description`, `""` when none). A change to the name or the description pushes `{ "type": "hub.name", "name": "<name>", "description": "<description>" }` to every ready bridge and controller; the description rides on `hub.name` rather than a new frame type because older Slave apps close their link on unknown frames. The Slave app shows it under the hub name; the Master app shows it in the gallery hero.
@@ -40,7 +40,7 @@ Device indexes are unique across the whole hub. Each (bridge, local device id) p
   - Body: the image bytes. `Content-Type` must be `image/jpeg`, `image/png` or `image/webp`; anything else gets 415. Larger than 1 MiB gets 413.
    - The private HTTP ID must belong to a currently open, handshaken link of that hub, otherwise 404.
   - `DELETE` on the same path removes the cover.
-- Covers, photos and task proof photos live in memory only. A cover is dropped when its bridge disconnects. Nothing goes to SQLite.
+- Covers, photos and task proof photos live in memory only. A cover is dropped when its bridge's link is removed (see [Slave resume](#slave-resume)). Nothing goes to SQLite.
 
 ## Hub frames on the controller socket
 
@@ -63,11 +63,15 @@ Server → controller:
 { "type": "tasks", "tasks": [Task, ...] }                                       // sent right after a hub welcome
 { "type": "task", "task": Task }                                                // proposed, tally changed, verdict, acknowledged, proof sent (review), reviewed
 { "type": "task.removed", "id": "<taskId>" }                                    // dropped (bridge left, or an old finished task made room)
+{ "type": "ballots", "photos": { "<requestId>": true }, "tasks": { "<taskId>": true }, "reviews": { "<taskId>": false },
+  "locks": { "<voteId>": true /* or seconds for an extension */ }, "punish": { "<voteId>": "<bridgeId>" /* or true/false on a single channel */ } }
+                                                                                 // to one master only: its own ballots in open votes (see Reconnecting)
 { "type": "lock.verdict", "vote": "<voteId>", "bridge": "<bridgeId>", "kind": "open", "reason": "cleaning" | "temporary", "result": "approved" | "rejected", "approve": 2, "reject": 1 }
 { "type": "lock.verdict", "vote": "<voteId>", "bridge": "<bridgeId>", "kind": "extend", "result": "approved" | "rejected", "seconds": 3600, "votes": 3 }
 { "type": "error", "code": "bad_message", "message": "...", "ref": "photo.request" }
 
 Bridge = { "id": string, "name": string, "description": string /* "" when none */, "cover": string | null /* URL path with ?v=<n> */, "devices": [{ "index": number, "name": string }], "punishing": number | null /* until, ms */,
+           "away": number | null /* since (ms) while the connection is gone and the slave may resume, see Slave resume */, "punishPaused": number | null /* s left of a punishment paused while away */,
            "lock": Lock | null /* chastity lock, see below */, "openRequests": number /* temporary-open requests in this lock session */ }
 Task = { "id": string, "bridge": "<bridgeId>", "by": "<controllerId>", "text": string,
          "status": "voting" | "rejected" | "assigned" | "acknowledged" | "review" | "done" | "failed",
@@ -94,6 +98,16 @@ Controller → server:
 { "type": "punish.vote", "vote": "<voteId>", "approve": true }                      // single channels: yes/no instead (see Punishment vote)
 ```
 
+### Reconnecting
+
+Masters on unstable networks reconnect often, so a new controller connection gets the full vote state right after its `welcome`:
+
+1. `tasks` (every task with its tallies), then `punish.vote` if one is running;
+2. every open photo request: `photo.requested` (with the answer `deadline`), and once the photo is uploaded, `photo` (vote `deadline`) and `vote` (live tally). Requests already decided are not replayed;
+3. `ballots`: this master's own ballots in every open vote, as the server counted them. Only the master itself gets them (other masters see tallies and, for punishment votes, who voted, never what).
+
+`ballots` is also sent to a master after each of its accepted `vote`, `task.propose`, `lock.vote` and `punish.vote` frames, so the app shows the server's view of its ballot: a ballot lost with a dead socket shows as not cast. With a `hello.session` ([PROTOCOL.md](PROTOCOL.md#handshake)) the master keeps its id across reconnects, so ballots cast before the reconnect appear in `ballots`, still count once, and re-voting replaces them. Ballot frames may carry a `ballot` number that the reply echoes, so the app can tell a stale snapshot from the answer to its latest ballot ([PROTOCOL.md](PROTOCOL.md#misc), "Ballot numbers").
+
 Image GETs: `GET /control/<controllerKey>/cover/<bridgeId>`, `GET /control/<controllerKey>/photo/<requestId>` and `GET /control/<controllerKey>/task/<taskId>` (task proof photo). All send `Cache-Control: no-store` and the stored content type, and 404 when the image is gone.
 
 ## Photo flow
@@ -104,7 +118,7 @@ Image GETs: `GET /control/<controllerKey>/cover/<bridgeId>`, `GET /control/<cont
    - **uploads:** `PUT /bridge/<joinKey>/<bridgeId>/photo/<requestId>`, with the same type and size rules as covers. The request must still be pending. An upload in time cancels the timeout and moves to the vote (step 3).
    - **times out:** if neither happens by the deadline, the request counts as a rejection. Controllers get `photo.rejected` with `"reason": "timeout"`, the bridge gets `{ "type": "photo.timeout", "request": "<id>" }`, and the punishment starts with `seconds`.
    - After the deadline, a `photo.reject` is ignored, and an upload gets **409**. A request that timed out keeps a short record for the retention window (step 5), which is what lets a late upload get 409 instead of 404.
-   - If the bridge disconnects, the request is dropped and its timeout is cleared.
+   - While the bridge is away (its connection dropped, within the resume grace period) the answer wait is paused: on resume it continues with the time that was left, the bridge gets `photo.request` again and controllers get `photo.requested` with the new `deadline`. New requests for an away bridge get `error` ("Slave is offline"). If the bridge's link is removed (grace period over), the request is dropped and its timeout is cleared.
 3. **Vote:** on upload, all controllers get `photo` with a deadline of now + 5 s. Each controller may vote while the vote is open.
 4. **Verdict** (veto rule): `rejected` if **any** controller voted reject or **nobody approved** (no votes is a rejection, so silence punishes), otherwise `approved`. It is reached at the deadline or earlier (see [Early resolution](#early-resolution)): at once on the first reject, or once every connected controller has approved. Everyone gets `verdict`, and the bridge gets `{ "type": "verdict", "request": "<id>", "result": ... }`. If the result is `rejected`, the punishment starts with `seconds`.
 5. The photo stays retrievable for 60 s after the verdict, then it is deleted.
@@ -121,7 +135,7 @@ The server drives it, so it keeps running even if the requesting controller leav
 - While it runs, controller output commands to that bridge's devices are refused (`error` with `code: "punished"`), so a controller can't cancel it. A `stop` for one of its devices is refused the same way, and a `stop` without `index` leaves it out. The Master app greys out that slave's controls (sliders, patterns, speed, stop) and ends patterns playing on her toys without sending anything. A new punishment on the same bridge extends `until` to the later of the two.
 - At the end the server sends `stop` for that bridge's devices.
 - **Chastity lock:** when a punishment *starts* (not when a running one is extended) and the bridge's slave wears a lock that is `locked` or `open` with a set end time, the masters get an extension vote (see Chastity lock).
-- **No limits:** there is no cap on `seconds`, no opt-in, and the bridge's local Stop button doesn't end it. The only thing that ends it early is the bridge's link closing: the bridge already stops its toys locally when its link drops (safety fallback), and the server forgets the punishment.
+- **No limits:** there is no cap on `seconds`, no opt-in, and the bridge's local Stop button doesn't end it. Nothing ends it early. When the bridge's connection drops, the bridge stops its toys locally (safety fallback) and the server **pauses** the punishment, keeping the time that was left; if the slave resumes within the grace period it continues for that time (`punish` frames again; no new lock extension vote). A punishment started while the slave is away (e.g. a failed review) waits for it the same way. Controllers see `punishing: null` and `punishPaused: <seconds left>` meanwhile. Only the link being removed (grace period over, kick, key rotation) forgets it.
 
 ## Punishment vote
 
@@ -169,9 +183,21 @@ voting ──majority approves──► assigned ──task.ack──► acknowl
    - At least one approval and no rejects: `status: "done"` (final).
    - Any reject, or no approvals by the deadline: `status: "failed"` (final), and the bridge's punishment starts with the task's `punish` seconds (the usual `punish` frames, see Punishment).
    - Controllers and the bridge get the final `task`. The Slave app shows "under review" with the countdown, then a toast for the result.
-7. **Disconnect:** a bridge's tasks are dropped when its link closes, including a running vote or review (no punishment then) and any proof photos; controllers get `task.removed` for each. The next link has a new bridge id and starts with no tasks.
+7. **Disconnect:** while the bridge is away within the resume grace period its tasks stay: votes and reviews go on, approved tasks are still assigned, and time limits stop running (on resume each open task's `due` moves later by the time it was away since delivery; controllers get the updated `task`). On resume the bridge gets every delivered task again. When the link is removed (grace period over), its tasks are dropped, including a running vote or review (no punishment then) and any proof photos; controllers get `task.removed` for each. The next link has a new bridge id and starts with no tasks.
 
 `BridgeTask = { "id": string, "text": string, "status": "assigned" | "acknowledged" | "review" | "done" | "failed", "assignedAt": ms | null, "due": ms | null, "photo": bool /* proof photo stored */, "reviewDeadline": ms | null }` — no vote details or controller ids.
+
+## Slave resume
+
+A slave whose connection drops keeps its place for `SLAVE_RESUME_GRACE_MS` (server config, default 60000 ms; `0` turns resume off and removes a slave as soon as its socket closes). Code: `server/src/model/hub-resume.m.ts`.
+
+- **Away.** The link stays in the room with its public id, private HTTP id, profile, cover, tasks, photo request, punishment and lock. Controllers get `bridge` with `"away": <ms since>`; its toys leave the device list (they are disconnected anyway). Masters' votes keep running. The time the slave has to act stops: the photo answer wait, task time limits and the punishment are paused (see Photo flow, Tasks, Punishment). The private HTTP routes keep working, so an upload that was already under way may still land.
+- **Resume.** A new device connection resumes the link if its `hello` carries `"resume": "<bridgeHttp>"` (the private HTTP id from the previous welcome) or the same `slave` token ([chastity lock identity](#slave-identity-and-persistence); older Slave apps send it, so they resume too). Its `welcome` has the same `bridge` and `bridgeHttp`; then the lock state, the paused punishment (`punish`), the paused photo request (`photo.request`) and every delivered `task` follow, and the slave announces its toys again (same device indexes). Controllers get `bridge` with `away: null`. A link still open on the server (a half-open socket the slave gave up on) can be resumed the same way; its old socket is closed with `4000` `replaced`.
+- **Grace period over.** The link is removed as before: tasks and photo request dropped, punishment forgotten, `bridge.removed`. A later connection is a new slave with a new id.
+- **Direct channels** resume the same way. A new connection that does not resume replaces the previous slave (open or away) at its `hello`; before the `hello` it cannot be told apart, so replacement waits for it.
+- The dashboard shows an away slave as reconnecting (`away` in `ChannelState` bridges and the direct `link`).
+
+The Slave app sends `resume` (and its token) on every reconnect, keeps its task list when the welcome has the same bridge id (re-sent tasks update it without "new task" alerts) and does not buzz again for the re-sent photo request.
 
 ## Early resolution
 
@@ -185,7 +211,7 @@ Every yes/no vote in a hub resolves before its deadline once its outcome is sett
 | Lock opening/unlock (`kind: "open"` / `"unlock"`) | strict majority | every connected master voted |
 | Lock extension (`kind: "extend"`) | median | every connected master submitted a proposal |
 
-Under the veto rule a reject is final at once: there is no window to change it afterwards. Ballots from masters who have since disconnected still count in the tally.
+Under the veto rule a reject is final at once: there is no window to change it afterwards. Ballots from masters who have since disconnected still count in the tally; a master that reconnects with the same `hello.session` keeps its id, so its old ballot is the one it replaces when voting again. A master whose socket went silent (no frame and no WebSocket pong for 30 s) is dropped from the room and stops counting as connected (see [PROTOCOL.md](PROTOCOL.md#misc), "Liveness").
 
 ## Chastity lock
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useToast } from "@hummingbird/ui";
 import { useControlChannel } from "./session";
+import { useHub } from "./hub";
+import { nextBallotSeq } from "./ballot-seq";
 import { t } from "../i18n";
 import { formatDuration } from "./lock-state";
 
@@ -25,20 +27,30 @@ export const useLockActions = (): LockActions => {
   const channel = useControlChannel();
   const toast = useToast();
   const send = channel?.send;
+  const recordBallot = useHub()?.recordBallot;
   const sendOrWarn = useCallback(
-    (frame: Record<string, unknown>) => {
-      if (!send?.(frame)) toast(t("hub.offline"));
+    (frame: Record<string, unknown>): boolean => {
+      const sent = send?.(frame) ?? false;
+      if (!sent) toast(t("hub.offline"));
+      return sent;
     },
     [send, toast],
   );
   return useMemo(
     () => ({
-      requestUnlock: (bridge) => sendOrWarn({ type: "lock.unlock", bridge }),
-      voteOpen: (vote, approve) => sendOrWarn({ type: "lock.vote", vote, approve }),
-      voteExtend: (vote, seconds) => sendOrWarn({ type: "lock.vote", vote, seconds }),
-      configure: (bridge, config) => sendOrWarn({ type: "lock.config", bridge, ...config }),
+      requestUnlock: (bridge) => { sendOrWarn({ type: "lock.unlock", bridge }); },
+      // The ballot shows at once; the server's `ballots` reply confirms it.
+      voteOpen: (vote, approve) => {
+        const seq = nextBallotSeq();
+        if (sendOrWarn({ type: "lock.vote", vote, approve, ballot: seq })) recordBallot?.(seq, "locks", vote, approve);
+      },
+      voteExtend: (vote, seconds) => {
+        const seq = nextBallotSeq();
+        if (sendOrWarn({ type: "lock.vote", vote, seconds, ballot: seq })) recordBallot?.(seq, "locks", vote, seconds);
+      },
+      configure: (bridge, config) => { sendOrWarn({ type: "lock.config", bridge, ...config }); },
     }),
-    [sendOrWarn],
+    [sendOrWarn, recordBallot],
   );
 };
 

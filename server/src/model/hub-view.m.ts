@@ -31,6 +31,10 @@ export const bridgeView = (roomState: Room, link: BridgeLink) => ({
   cover: link.cover ? coverPath(roomState, link.bridgeId, link.cover.version) : null,
   devices: devicesOf(roomState, link).map(device => ({ index: device.index, name: device.name })),
   punishing: link.punishment?.until() || null,
+  // Since when (ms) the slave's connection is gone while it may still resume, else null. Its toys are gone meanwhile.
+  away: link.away,
+  // A punishment paused while the slave is away: seconds left, continuing on resume; else null.
+  punishPaused: link.pausedPunishMs > 0 ? Math.ceil(link.pausedPunishMs / 1000) : null,
   // Chastity lock (or null) and the current lock session's temporary-open request count.
   ...bridgeLockFields(roomState.channelId, link),
 });

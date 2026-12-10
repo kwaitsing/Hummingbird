@@ -115,7 +115,8 @@ export const answerable = (roomState: Room, link: Link, requestId: string) => {
   if (!request || !isLinkOpen(roomState, link)) return { state: "unknown" as AnswerState };
   if (request.expired) return { state: "late" as AnswerState };
   if (link.pending !== request || request.image) return { state: "unknown" as AnswerState };
-  if (Date.now() >= request.answerDeadline) return { state: "late" as AnswerState };
+  // While the slave is away the wait is paused, so an upload over HTTP in the meantime is still in time.
+  if (request.pausedAnswerMs === null && Date.now() >= request.answerDeadline) return { state: "late" as AnswerState };
   return { state: "waiting" as AnswerState, request };
 };
 
@@ -130,6 +131,7 @@ export const requestPhoto = (
 ) => {
   const link = roomState.links.get(bridgeId);
   if (!link || !isBridgeLink(link) || !link.ready) throw new Error("Slave not found");
+  if (link.away !== null) throw new Error("Slave is offline");
   if (link.pending) throw new Error("Slave already has a pending photo request");
 
   const deadline = Date.now() + timeout * 1000;
@@ -144,6 +146,7 @@ export const requestPhoto = (
     deadline: 0,
     answerDeadline: deadline,
     expired: false,
+    pausedAnswerMs: null,
   };
   link.pending = request;
   roomState.photos.set(request.id, request);
@@ -173,6 +176,7 @@ export const uploadPhoto = (roomState: Room, link: BridgeLink, requestId: string
   if (answer.state !== "waiting" || !answer.request) return answer.state;
   const request = answer.request;
   cancelAnswerTimer(request);
+  request.pausedAnswerMs = null;
   request.image = image;
   request.deadline = Date.now() + VOTE_WINDOW_MS;
   request.timer = setTimeout(() => finishVote(roomState, request), VOTE_WINDOW_MS);
@@ -209,8 +213,73 @@ export const recheckPhotoVotes = (roomState: Room) => {
   }
 };
 
+// Open photo requests (still waiting for the bridge, or under vote), for a master that just connected. Replays the
+// frames the others got: `photo.requested`, then `photo` and the live `vote` tally once the photo is uploaded.
+export const sendOpenPhotos = (roomState: Room, controller: Controller) => {
+  for (const request of roomState.photos.values()) {
+    if (request.link.pending !== request || request.expired) continue;
+    send(controller.socket, {
+      type: "photo.requested",
+      request: request.id,
+      bridge: request.bridgeId,
+      by: request.by,
+      seconds: request.seconds,
+      deadline: request.answerDeadline,
+    });
+    if (!request.image) continue;
+    send(controller.socket, {
+      type: "photo",
+      request: request.id,
+      bridge: request.bridgeId,
+      url: photoPath(roomState, request.id),
+      deadline: request.deadline,
+    });
+    const tally = tallyVotes(request.votes, "veto");
+    send(controller.socket, { type: "vote", request: request.id, approve: tally.approve, reject: tally.reject });
+  }
+};
+
+// This master's ballots on open photo votes: request id → approve.
+export const photoBallots = (roomState: Room, controllerId: string) => {
+  const ballots: Record<string, boolean> = {};
+  for (const request of roomState.photos.values()) {
+    const ballot = request.votes.get(controllerId);
+    if (request.link.pending === request && request.image && ballot !== undefined) ballots[request.id] = ballot;
+  }
+  return ballots;
+};
+
 export const photoImage = (roomState: Room, requestId: string): PhotoImage | null =>
   roomState.photos.get(requestId)?.image ?? null;
+
+// The slave went away: an unanswered request stops counting down until it is back. A photo under vote is the masters'
+// business and keeps going.
+export const pauseAnswer = (link: Link) => {
+  const request = link.pending;
+  if (!request || request.image || request.expired || request.pausedAnswerMs !== null) return;
+  cancelAnswerTimer(request);
+  request.pausedAnswerMs = Math.max(0, request.answerDeadline - Date.now());
+};
+
+// The slave is back: the wait continues with the time that was left. The slave gets the request again (its app lost it
+// with the socket), and masters get the new deadline.
+export const resumeAnswer = (roomState: Room, link: Link) => {
+  const request = link.pending;
+  if (!request || request.pausedAnswerMs === null) return;
+  const deadline = Date.now() + request.pausedAnswerMs;
+  request.pausedAnswerMs = null;
+  request.answerDeadline = deadline;
+  request.cancelAnswer = waitUntil(deadline, () => refuse(roomState, request, "timeout"));
+  send(link.socket, { type: "photo.request", request: request.id, deadline });
+  broadcastControllers(roomState, {
+    type: "photo.requested",
+    request: request.id,
+    bridge: request.bridgeId,
+    by: request.by,
+    seconds: request.seconds,
+    deadline,
+  });
+};
 
 // A bridge that disconnects drops its pending request, its photo, and its answer timer.
 export const dropPendingPhoto = (roomState: Room, link: Link) => {

@@ -77,6 +77,7 @@ export const en = {
   "slaves.devicesCount": "Toys {count}",
   "slaves.kick": "Kick {name}",
   "slaves.punishing": "Punishment {seconds}s",
+  "slaves.away": "Reconnecting…",
 
   // Devices
   "device.fallbackName": "Toy",

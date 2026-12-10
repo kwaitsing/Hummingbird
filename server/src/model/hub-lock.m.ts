@@ -516,6 +516,17 @@ export const recheckLockVotes = (roomState: Room) => {
   }
 };
 
+// This master's ballots on the channel's running lock votes: vote id → approve (opening/unlock) or seconds (extension).
+export const lockBallots = (roomState: Room, controllerId: string) => {
+  const ballots: Record<string, boolean | number> = {};
+  for (const vote of lockVotes.values()) {
+    if (vote.channelId !== roomState.channelId) continue;
+    const ballot = vote.kind === "extend" ? vote.extensions.get(controllerId) : vote.approvals.get(controllerId);
+    if (ballot !== undefined) ballots[vote.id] = ballot;
+  }
+  return ballots;
+};
+
 // Channel deleted: stop its timers and votes and forget its locks and marks.
 export const deleteChannelLocks = (channelId: string) => {
   for (const [key, vote] of lockVotes) {

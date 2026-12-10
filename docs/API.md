@@ -105,4 +105,5 @@ are in the unauthenticated table above; they accept any origin (`Access-Control-
 - `link` is `null` on a hub, because a hub has many links. Use `bridges`.
 - Covers and photos are kept in memory only and are not in the state snapshot. `cover` in `bridges` is a flag; `coverVersion` increments on replacement so dashboard avatars refresh.
 - Photo retention after the verdict defaults to 60 s. The server reads `HUB_PHOTO_RETENTION_MS` (milliseconds) to override it.
+- A slave whose connection dropped keeps its place for 60 s by default (bridges and the direct `link` then carry `away`: since when, ms; null while connected). The server reads `SLAVE_RESUME_GRACE_MS` (milliseconds; `0` turns resume off) to override it. See [HUB.md](HUB.md#slave-resume).
 

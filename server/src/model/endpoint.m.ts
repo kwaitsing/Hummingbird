@@ -18,7 +18,6 @@ import {
   removeDevice,
   room,
   send,
-  singleLink,
   stopAll,
   type Device,
   type Link,
@@ -34,6 +33,7 @@ import { greetSlave, lockBridgeMessage, rememberSlave } from "@model/hub-lock.m"
 import { acknowledgeTask } from "@model/hub-task.m";
 import { publishBridge } from "@model/hub-view.m";
 import { bridgeHttpId } from "@model/bridge-access.m";
+import { resumableLink, resumeLink, suspendLink, takeOver } from "@model/hub-resume.m";
 
 const MAX_DEVICES = 32;
 const MAX_FEATURES = 64;
@@ -116,6 +116,13 @@ const handleHandshake = (roomState: Room, link: Link, message: Record<string, un
     return;
   }
   clearTimeout(link.timer);
+  // A slave coming back within the grace period takes over its previous link (hub-resume.m.ts).
+  const target = resumableLink(roomState, link, message);
+  if (target) {
+    link = takeOver(roomState, link, target, agent);
+  } else if (link.single) {
+    replacePreviousSlave(roomState, link);
+  }
   // A hub bridge may name its slave identity, which carries its chastity lock across reconnects.
   rememberSlave(roomState, link, message.slave);
   link.ready = true;
@@ -123,10 +130,13 @@ const handleHandshake = (roomState: Room, link: Link, message: Record<string, un
   const channel = channels.get(roomState.channelId);
   // Every slave gets its public `bridge` id and private HTTP ID. A hub's slaves get the hub's name and description; the
   // slave of a single channel (a hub limited to one slave) gets `single: true` instead, as it has no group to show.
+  // A resumed link keeps both ids.
   send(link.socket, {
     type: "welcome",
     v: 1,
     config: configVersion,
+    // Server time (ms); see pong.
+    now: Date.now(),
     bridge: link.bridgeId,
     bridgeHttp: bridgeHttpId(link),
     ...(link.single ? { single: true } : { name: channel?.name ?? "", description: channel?.description ?? "" }),
@@ -134,6 +144,20 @@ const handleHandshake = (roomState: Room, link: Link, message: Record<string, un
   if (isBridgeLink(link)) {
     greetSlave(roomState, link);
     bridgeJoined(roomState, link);
+  }
+  if (target) resumeLink(roomState, link);
+};
+
+// A single channel holds one slave: a new slave (not resuming) replaces the previous one, open or away. Release it
+// before closing its socket: Bun can run the close handler synchronously, and it must not find the old link.
+const replacePreviousSlave = (roomState: Room, link: Link) => {
+  const previous = [...roomState.links.values()].filter(other => other !== link && other.single && other.ready);
+  if (!previous.length) return;
+  stopAll(roomState);
+  for (const other of previous) {
+    const open = other.away === null;
+    releaseLink(roomState, other);
+    if (open) other.socket.close(4000, "replaced");
   }
 };
 
@@ -264,29 +288,23 @@ const handlePhotoReject = (roomState: Room, link: Link, socket: Socket, message:
   if (state === "unknown") sendDeviceError(socket, message.type, "bad_message", "No pending photo request with that id");
 };
 
+// A single channel's new connection replaces (or resumes) the previous slave at its hello, not here: until then it
+// may still turn out to be the same slave coming back.
 export const openDevice = (channel: Channel, socket: Socket) => {
-  const roomState = room(channel.id);
-  if (channel.kind === "hub") {
-    attachLink(roomState, socket, false);
-    return;
-  }
-
-  // A single channel holds one slave: a new connection replaces the previous one. Remove it before attaching the new
-  // one, and close its socket last. Bun can run the close handler synchronously, and it must find the new link attached.
-  const previous = singleLink(roomState);
-  if (previous) {
-    stopAll(roomState);
-    releaseLink(roomState, previous);
-  }
-  attachLink(roomState, socket, true);
-  previous?.socket.close(4000, "replaced");
+  attachLink(room(channel.id), socket, channel.kind !== "hub");
 };
 
+// A handshaken slave's socket closing leaves its link away for the grace period (hub-resume.m.ts); anything else, or
+// with the grace period off, removes it at once.
 export const closeDevice = (channelId: string, socket: Socket) => {
   const roomState = getRoom(channelId);
   if (!roomState) return;
   const link = linkForSocket(roomState, socket);
   if (!link) return;
+  if (link.ready && link.away === null && env.SLAVE_RESUME_GRACE_MS > 0) {
+    suspendLink(roomState, link);
+    return;
+  }
   releaseLink(roomState, link);
   dropEmptyRoom(channelId, roomState);
 };
@@ -317,7 +335,8 @@ export const deviceMessage = (channelId: string, socket: Socket, raw: unknown) =
   }
 
   if (message.type === "ping") {
-    send(socket, { type: "pong" });
+    // `now`: server time (ms), so the slave's countdowns match the masters'.
+    send(socket, { type: "pong", now: Date.now() });
     return;
   }
   if (message.type === "pong" || message.type === "error") return;

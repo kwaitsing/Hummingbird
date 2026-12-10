@@ -34,6 +34,8 @@ export const dashboardState = {
                   description: directLink.description,
                   cover: directLink.cover !== null,
                   coverVersion: directLink.coverVersion,
+                  // Since when (ms) its connection is gone while it may resume (SLAVE_RESUME_GRACE_MS), else null.
+                  away: directLink.away,
                 }
               : null,
           controllers: roomState
@@ -51,6 +53,8 @@ export const dashboardState = {
                   cover: link.cover !== null,
                   coverVersion: link.coverVersion,
                   punishing: link.punishment?.until() || null,
+                  // Since when (ms) its connection is gone while it may resume (SLAVE_RESUME_GRACE_MS), else null.
+                  away: link.away,
                   devices: devicesOf(roomState, link).map(publicDevice),
                 }))
               : [],

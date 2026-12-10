@@ -77,7 +77,9 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "hummingbird-punish-vote-"));
   server = Bun.spawn(["bun", "run", "src/index.ts"], {
     cwd: join(import.meta.dir, "../.."),
-    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", ADMIN_TOKEN: TOKEN, DB_PATH: join(dataDir, "db.sqlite") },
+    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", ADMIN_TOKEN: TOKEN, DB_PATH: join(dataDir, "db.sqlite"),
+      // A slave leaving is removed at once here; slave resume (the grace period) is tested in slave-resume.test.ts.
+      SLAVE_RESUME_GRACE_MS: "0" },
     stdout: "ignore",
     stderr: "inherit",
   });

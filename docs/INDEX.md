@@ -22,7 +22,7 @@ index link ──GET /index/<key>────────► listed rooms (with 
 
 - **Memory only.** Rooms are never written to SQLite and are gone after a server restart. Chastity locks of a room are stored as usual while it lives, and are removed with it (also at startup, for rooms lost to a restart).
 - **Listed or private.** A listed room appears in the index; a private one (`"private": true`) does not, and is reached through its links only. Both are on the dashboard.
-- **Lifetime.** A room is deleted once nobody (no master socket, no slave socket, ready or not) has been connected for `INDEX_ROOM_GRACE_MS` (default 600000, 10 minutes). The clock starts at creation, so an unused room goes too. The server checks every `min(30 s, grace / 4)`. Deleting a room closes its sockets with 4002, like deleting any channel.
+- **Lifetime.** A room is deleted once nobody (no master socket, no slave socket, ready or not) has been connected for `INDEX_ROOM_GRACE_MS` (a slave that is away but may still resume, see HUB.md "Slave resume", counts as connected) (default 600000, 10 minutes). The clock starts at creation, so an unused room goes too. The server checks every `min(30 s, grace / 4)`. Deleting a room closes its sockets with 4002, like deleting any channel.
 - Deleting the index deletes all of its rooms. The dashboard can also delete a single room (`DELETE /api/channels/:id`).
 - No limits: anyone with the index key may create any number of rooms.
 

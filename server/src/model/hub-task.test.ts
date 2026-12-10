@@ -22,6 +22,7 @@ test.each([false, true])("an unvoted task review fails at the deadline (single: 
       ready: true,
       connectedAt: Date.now(),
       subscriptions: new Set(),
+      lastSeen: Date.now(),
     };
     roomState.controllers.add(controller);
 

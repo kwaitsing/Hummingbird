@@ -62,6 +62,8 @@ export interface BridgeState {
   coverVersion: number;
   // Punishment end, ms epoch. null when not punishing.
   punishing: number | null;
+  // Since when (ms epoch) the connection is gone while the slave may resume; null when connected. Older servers omit it.
+  away?: number | null;
   devices: DeviceState[];
 }
 
@@ -74,6 +76,8 @@ export interface DirectLink {
   description?: string;
   cover?: boolean;
   coverVersion?: number;
+  // Since when (ms epoch) the connection is gone while the slave may resume; null when connected. Older servers omit it.
+  away?: number | null;
 }
 
 export interface ChannelState extends Channel {

@@ -42,13 +42,14 @@ Every frame is one JSON object with a `type` field, as on the device side. Devic
 
 ```jsonc
 // controller → server (must be first frame, within 10 s, else close 4001; anything else closes 4003)
-{ "type": "hello", "v": 1, "agent": "Hummingbird Master/1.2.3" }
+{ "type": "hello", "v": 1, "agent": "Hummingbird Master/1.2.3", "session": "<secret>" }   // session: optional, see below
 // server → controller
 {
   "type": "welcome",
   "v": 1,
   "kind": "direct",                 // or "hub"
-  "controller": "<controllerId>",   // this connection's id; hub photo frames refer to it
+  "controller": "<controllerId>",   // this master's id; hub photo, task and vote frames refer to it
+  "now": 1796640000000,             // server time (ms), for correcting countdowns
   "config": "5.57",                 // device config version
   "devices": [Device, ...],
   "levels": [Level, ...],           // current output levels (see "Levels")
@@ -67,6 +68,10 @@ Device = {
 ```
 
 `agent` is at most 128 characters; the dashboard lists it.
+
+`session` (optional, 16–128 characters of `A–Z a–z 0–9 _ -`; anything else closes 4003) keeps a master's identity across reconnects. The server derives the master's id from it and the channel (`sha256(channelId + "\n" + session)`, first 32 hex characters), so the id other masters see cannot be turned back into the session, and the same session on another channel gives an unrelated id. Ballots are keyed by that id: after a reconnect the master's earlier ballots still count, its own `ballots` frame reports them, and voting again replaces them instead of adding a second ballot. Another open connection of the channel with the same id (usually a half-open socket the app gave up on) is closed with `4000` `replaced`. Without `session` every connection gets a random id, as before. The Master app keeps one random session per tab and saved server (sessionStorage) and picks a new one when closed with `4000` (a duplicated tab).
+
+After the welcome (both kinds), the server sends `tasks`, a running `punish.vote`, every open photo request (`photo.requested`, then `photo` and `vote` once uploaded; see HUB.md), and `ballots`.
 
 Slaves that synchronize battery state include `battery` in `device.add` and send
 `{"type":"device.battery","id":"toy","battery":87}` when it changes. The server
@@ -138,7 +143,7 @@ The input must list `Read` (for reads) or `Subscribe` (for subscriptions) in its
 
 A **direct** (single) channel is a hub limited to one slave. Everything in "Hub" below applies to it (bridge profile and cover, photo requests, tasks, votes, punishments, chastity lock), with these differences:
 
-- one slave: a new device connection replaces the previous one (close `4000`);
+- one slave: a new device connection replaces the previous one (close `4000`) at its `hello`, unless it resumes it (HUB.md "Slave resume");
 - toy names carry no `<bridge name> · ` prefix, and device indexes stay stable across the slave's reconnects;
 - no channel name or description: the welcome has no `description` and no `hub.name` frames follow; `name` is the slave's profile name (`""` while none), which the Master app uses for the saved server and follows through `bridge` frames;
 - the slave's welcome has `"single": true` instead of the hub's `name` and `description`.
@@ -151,13 +156,17 @@ On a hub channel the same socket carries bridge profiles, photo requests, tasks,
 
 ```jsonc
 { "type": "ping" }   // controller → server
-{ "type": "pong" }
+{ "type": "pong", "now": 1796640000000 }   // now: server time (ms)
 { "type": "error", "code": "bad_message", "message": "...", "ref": "<offending type>", "req": 7 }   // req only when the request had one
 ```
 
 Error codes: `bad_message` (malformed or out of range), `not_found` (no such device, feature, output or input), `unavailable` (the device's link is not connected), `unsupported` (a message the channel does not support).
 
-Close codes: `4001` handshake timeout, `4002` channel deleted or key rotated, `4003` protocol error. The server closes idle sockets after 120 s, so controllers should ping (the app pings every 25 s).
+Close codes: `4000` replaced (a newer connection with the same `session`), `4001` handshake timeout, `4002` channel deleted or key rotated, `4003` protocol error. The server also closes any socket (controller or device) with more than 4 MiB of frames waiting unsent to it: Bun would otherwise drop frames silently, leaving the client out of sync; a client that reconnects gets the full state again.
+
+**Ballot numbers.** `vote`, `lock.vote` and `punish.vote` may carry `"ballot": <integer>`, chosen by the app (increasing). The `ballots` reply to that frame carries the same `ballot`, and so does the `error` refusing it. Frames are processed in order, so a snapshot numbered n reflects every ballot frame up to n; the app keeps showing its optimistic ballots with higher numbers on top of it instead of flickering back. Snapshots after the welcome or a `task.propose` have no `ballot`.
+
+**Liveness.** The server sends a WebSocket ping to every controller every 10 s and drops a controller it has heard nothing from (no frame, no pong) for 30 s: it leaves the room at once (votes stop waiting for it, see HUB.md "Early resolution") and its socket is terminated. Browsers answer WebSocket pings themselves, also in background tabs. Without that, a half-open socket after a network change would count as a connected master until the 120 s idle timeout. The Master app sends `ping` every 10 s and treats its socket as dead when a ping gets no frame back within 10 s (or no welcome arrives within 20 s); it then reconnects at once, without waiting for the browser's close event. It also reconnects immediately when the browser comes back online or the tab returns to the foreground. `welcome.now` and `pong.now` give it the server time: it corrects its countdowns by the offset measured on the fastest recent round trip, so every master's deadlines end together.
 
 ## End-device side: Hummingbird device protocol v1
 
@@ -167,10 +176,13 @@ Every frame is one JSON object with a `type` field. The end device is responsibl
 
 ```jsonc
 // device → server (must be first frame, within 10 s, else close 4001)
-{ "type": "hello", "v": 1, "agent": "MyBridge/1.0 Android", "slave": "<32 hex>" }   // slave: optional (chastity lock identity, HUB.md)
+{ "type": "hello", "v": 1, "agent": "MyBridge/1.0 Android", "slave": "<32 hex>", "resume": "<64 hex>" }
+// slave: optional (chastity lock identity, HUB.md); also resumes that slave's link within the grace period
+// resume: optional, the previous welcome's bridgeHttp: resume that link (HUB.md "Slave resume")
 // server → device
 {
   "type": "welcome", "v": 1, "config": "5.57",
+  "now": 1796640000000,              // server time (ms); the Slave app corrects its countdowns with it (see pong)
   "bridgeHttp": "<64 hex>",          // private per-link HTTP ID for the cover upload (and, on a hub, photos, tasks, locks)
   "bridge": "<8 hex>",               // the slave's public id (hub and direct)
   "name": "Friday group",            // hub only: the hub name set on the dashboard
@@ -276,11 +288,13 @@ On both **direct** and **hub** channels, device-key holders may request the cont
 
 ```jsonc
 { "type": "ping" }   // either direction
-{ "type": "pong" }
+{ "type": "pong", "now": 1796640000000 }   // server → device: now is the server time (ms)
 { "type": "error", "code": "bad_message", "message": "...", "ref": "<offending type>" }   // either direction
 ```
 
 Close codes: `4000` replaced, `4001` handshake timeout, `4002` channel deleted or key rotated, `4003` protocol error, `4004` kicked from a hub.
+
+The Slave app estimates the server clock from `welcome.now` and `pong.now` (offset from the fastest recent round trip, `@hummingbird/core/clock`) and uses it for every deadline it shows or checks (photo requests, task due times and reviews, punishment and lock countdowns), so they end when the masters' do.
 
 ## Hub additions
 

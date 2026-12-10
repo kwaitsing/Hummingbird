@@ -1,10 +1,13 @@
 import { Elysia } from "urn-development-pack";
 import { channels } from "@model/channel.m";
 import { closeDevice, deviceMessage, openDevice } from "@model/endpoint.m";
-import { closeController, controllerMessage, openController } from "@model/control.m";
+import { closeController, CONTROLLER_PING_MS, controllerMessage, controllerPong, openController, sweepControllers } from "@model/control.m";
 
 // Maps each open socket to the channel it authenticated against.
 const socketChannelIds = new WeakMap<object, string>();
+
+// Pings masters and drops dead ones (see sweepControllers). unref: it must not keep a test process alive.
+setInterval(() => sweepControllers(), CONTROLLER_PING_MS).unref?.();
 
 export const websockets = new Elysia()
   .ws("/device/:key", {
@@ -53,6 +56,10 @@ export const websockets = new Elysia()
     message(ws, data) {
       const channelId = socketChannelIds.get(ws.raw);
       if (channelId) void controllerMessage(channelId, ws.raw, data);
+    },
+    pong(ws) {
+      const channelId = socketChannelIds.get(ws.raw);
+      if (channelId) controllerPong(channelId, ws.raw);
     },
     close(ws) {
       const channelId = socketChannelIds.get(ws.raw);

@@ -1,3 +1,5 @@
+import { ballotSeqOf } from "./ballot-seq";
+
 // Punishment votes (server docs/HUB.md "Punishment vote"): pure frame parsing and state. No DOM, no React.
 // Masters pick one slave each; the slave with the most votes is punished (ties are decided at random by the server).
 
@@ -39,15 +41,28 @@ export interface PunishVerdict {
 export type PunishVoteEvent =
   | { type: "vote"; vote: PunishVote }
   | { type: "verdict"; verdict: PunishVerdict }
+  /** This master's ballots as the server counted them: vote id → bridge id, or true (punish) / false (spare). */
+  | { type: "ballots"; punish: Record<string, string | boolean>; seq: number | null }
+  /** A refused ballot frame (lib/ballot-seq.ts): its optimistic pick is void. */
+  | { type: "refused"; seq: number }
   /** A new welcome or a closed socket: forget everything (a running vote is resent after the welcome). */
   | { type: "reset" };
 
 export interface PunishVoteModel {
   vote: PunishVote | null;
-  /** This master's pick in the current vote, kept locally (the server does not say who picked whom). In a yes/no vote,
-   * the slave's id means "punish" and "" means "spare". */
+  /** This master's pick in the current vote: set optimistically when picking, then from the server's `ballots` frame
+   * (only this master's own ballot is reported to it). In a yes/no vote, the slave's id means "punish" and "" means
+   * "spare". */
   mine: string | null;
+  /** The pick in the server's last `ballots` snapshot. */
+  confirmed: string | null;
+  /** A pick sent but not answered yet, with its `ballot` number; shown instead of `confirmed`. */
+  pending: { seq: number; mine: string } | null;
 }
+
+const withMine = (model: PunishVoteModel, confirmed: string | null, pending: PunishVoteModel["pending"]): PunishVoteModel => ({
+  ...model, confirmed, pending, mine: pending ? pending.mine : confirmed,
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -95,6 +110,17 @@ export const parsePunishVoteFrame = (frame: Record<string, unknown>): PunishVote
       if (typeof frame.vote !== "string" || seconds === null || tally === null || bridge === undefined) return null;
       return { type: "verdict", verdict: { vote: frame.vote, bridge, seconds, counts: tally, tie: frame.tie === true, single: frame.single === true } };
     }
+    case "ballots": {
+      // Older servers send no ballots; a malformed field is ignored like an unknown frame.
+      const punish = frame.punish;
+      if (!isRecord(punish)) return null;
+      if (!Object.values(punish).every((value) => typeof value === "string" || typeof value === "boolean")) return null;
+      return { type: "ballots", punish: punish as Record<string, string | boolean>, seq: ballotSeqOf(frame) };
+    }
+    case "error": {
+      const seq = ballotSeqOf(frame);
+      return seq === null ? null : { type: "refused", seq };
+    }
     case "hub":
     case "direct":
     case "closed":
@@ -104,31 +130,50 @@ export const parsePunishVoteFrame = (frame: Record<string, unknown>): PunishVote
   }
 };
 
-export const emptyPunishVote = (): PunishVoteModel => ({ vote: null, mine: null });
+export const emptyPunishVote = (): PunishVoteModel => ({ vote: null, mine: null, confirmed: null, pending: null });
+
+// A pick for a candidate that left is void on the server too.
+const valid = (vote: PunishVote, mine: string | null) =>
+  mine !== null && (vote.candidates.includes(mine) || (vote.single && mine === ""));
 
 export const reducePunishVote = (model: PunishVoteModel, event: PunishVoteEvent): PunishVoteModel => {
   switch (event.type) {
     case "vote": {
-      const same = model.vote?.id === event.vote.id;
-      // A pick for a candidate that left is void on the server too.
-      const kept = model.mine !== null && (event.vote.candidates.includes(model.mine) || (event.vote.single && model.mine === ""));
-      const mine = same && kept ? model.mine : null;
-      return { vote: event.vote, mine };
+      if (model.vote?.id !== event.vote.id) return { ...emptyPunishVote(), vote: event.vote };
+      const confirmed = valid(event.vote, model.confirmed) ? model.confirmed : null;
+      const pending = model.pending && valid(event.vote, model.pending.mine) ? model.pending : null;
+      return withMine({ ...model, vote: event.vote }, confirmed, pending);
     }
     case "verdict":
       return model.vote?.id === event.verdict.vote ? emptyPunishVote() : model;
     case "reset":
       return emptyPunishVote();
+    case "ballots": {
+      if (!model.vote) return model;
+      const ballot = event.punish[model.vote.id];
+      const confirmed = ballot === undefined ? null
+        : typeof ballot === "string" ? ballot
+        : ballot ? (model.vote.candidates[0] ?? null) : "";
+      // A pick sent after the frame this snapshot answers is still in flight.
+      const seq = event.seq;
+      const pending = model.pending && (seq === null || model.pending.seq > seq) ? model.pending : null;
+      return withMine(model, confirmed, pending);
+    }
+    case "refused":
+      return model.pending?.seq === event.seq ? withMine(model, model.confirmed, null) : model;
   }
 };
 
 /** Records this master's pick (optimistically, before the server echoes the tally). */
-export const pickPunishCandidate = (model: PunishVoteModel, bridge: string): PunishVoteModel =>
-  model.vote && model.vote.candidates.includes(bridge) ? { ...model, mine: bridge } : model;
+export const pickPunishCandidate = (model: PunishVoteModel, bridge: string, seq = 0): PunishVoteModel =>
+  model.vote && model.vote.candidates.includes(bridge) ? withMine(model, model.confirmed, { seq, mine: bridge }) : model;
 
 /** Records this master's yes/no ballot in a single channel's vote (optimistically). */
-export const decidePunish = (model: PunishVoteModel, approve: boolean): PunishVoteModel =>
-  model.vote?.single ? { ...model, mine: approve ? (model.vote.candidates[0] ?? null) : "" } : model;
+export const decidePunish = (model: PunishVoteModel, approve: boolean, seq = 0): PunishVoteModel => {
+  if (!model.vote?.single) return model;
+  const mine = approve ? model.vote.candidates[0] : "";
+  return mine === undefined ? model : withMine(model, model.confirmed, { seq, mine });
+};
 
 /** Whole seconds, within the server's limits; anything else is null. */
 export const parsePunishSeconds = (text: string): number | null => {

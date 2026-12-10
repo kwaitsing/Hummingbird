@@ -70,6 +70,7 @@ export const vi: { [K in keyof typeof en]: Message } = {
   "slaves.devicesCount": "Đồ chơi {count}",
   "slaves.kick": "Đuổi {name}",
   "slaves.punishing": "Hình phạt {seconds} giây",
+  "slaves.away": "Đang kết nối lại…",
 
   "device.fallbackName": "Đồ chơi",
   "device.sliderLabel": "{device} {output}",

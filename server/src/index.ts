@@ -8,7 +8,11 @@ import { indexHttp } from "@controller/index.c";
 import { pairRedirect } from "@controller/pair.c";
 import { version } from "@misc/version";
 
-const app = new Elysia({ websocket: { maxPayloadLength: 64 * 1024, idleTimeout: 120 } })
+// closeOnBackpressureLimit: past the send buffer limit Bun would otherwise drop frames silently, leaving that client out
+// of sync for good; closed, it reconnects and gets the full state again with its welcome.
+const app = new Elysia({
+  websocket: { maxPayloadLength: 64 * 1024, idleTimeout: 120, backpressureLimit: 4 * 1024 * 1024, closeOnBackpressureLimit: true },
+})
   .onAfterHandle(({ responseValue, set }) => {
     if (responseValue instanceof Response) return responseValue;
     if (set.status && Number(set.status) >= 400) return responseValue;

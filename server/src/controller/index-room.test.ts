@@ -69,6 +69,8 @@ beforeAll(async () => {
       ADMIN_TOKEN: TOKEN,
       DB_PATH: join(dataDir, "db.sqlite"),
       INDEX_ROOM_GRACE_MS: String(GRACE_MS),
+      // Slaves leave at once here, so room emptiness is exact; slave resume is tested in slave-resume.test.ts.
+      SLAVE_RESUME_GRACE_MS: "0",
     },
     stdout: "ignore",
     stderr: "inherit",

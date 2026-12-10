@@ -145,8 +145,10 @@ export const LockSection = ({ bridge }: { bridge: HubBridge }) => {
 const LockVoteCard = ({ bridge, vote, now }: { bridge: HubBridge; vote: HubLockVote; now: number }) => {
   const t = useT();
   const actions = useLockActions();
-  const [approve, setApprove] = useState<boolean | null>(null);
-  const [extend, setExtend] = useState<number | null>(null);
+  // This master's ballot as the server counted it (shared by the sheet and the overlay, kept across reconnects).
+  const mine = useHub()?.ballots.locks[vote.id];
+  const approve = typeof mine === "boolean" ? mine : null;
+  const extend = typeof mine === "number" ? mine : null;
   const seconds = Math.max(0, Math.ceil((vote.deadline - now) / 1000));
   const title = vote.kind === "unlock" ? `${t("lock.voteUnlock")} · ${bridge.name}` : vote.kind === "extend"
     ? t("lock.extendTitle", { name: bridge.name })
@@ -168,17 +170,17 @@ const LockVoteCard = ({ bridge, vote, now }: { bridge: HubBridge; vote: HubLockV
             <Chip tone="error" small>{t("hub.rejectCount", { count: vote.reject })}</Chip>
           </div>
           <div role="group" aria-label={t("hub.vote")} className="grid grid-cols-2 gap-2">
-            <Button variant={approve === false ? "error" : "errorTonal"} aria-pressed={approve === false} onClick={() => { setApprove(false); actions.voteOpen(vote.id, false); }}>
+            <Button variant={approve === false ? "error" : "errorTonal"} aria-pressed={approve === false} onClick={() => actions.voteOpen(vote.id, false)}>
               <Icon name="close" className="size-5" /> {t("lock.keepLocked")}
             </Button>
-            <Button variant={approve === true ? "filled" : "tonal"} aria-pressed={approve === true} onClick={() => { setApprove(true); actions.voteOpen(vote.id, true); }}>
+            <Button variant={approve === true ? "filled" : "tonal"} aria-pressed={approve === true} onClick={() => actions.voteOpen(vote.id, true)}>
               <Icon name="unlock" className="size-5" /> {t(vote.kind === "unlock" ? "lock.voteUnlock" : "lock.allowOpen")}
             </Button>
           </div>
         </>
       ) : (
         <>
-          <PresetRow label={t("lock.extendBy")} presets={EXTEND_PRESETS} value={extend} onPick={(value) => { setExtend(value); actions.voteExtend(vote.id, value); }} />
+          <PresetRow label={t("lock.extendBy")} presets={EXTEND_PRESETS} value={extend} onPick={(value) => actions.voteExtend(vote.id, value)} />
           <span className="text-xs font-semibold text-on-surface-variant">{t("lock.proposals", { count: vote.votes })}</span>
         </>
       )}
@@ -195,7 +197,8 @@ export const LockVoteOverlay = () => {
   const nameOf = useCallback((id: string) => bridges.find((bridge) => bridge.id === id)?.name ?? id, [bridges]);
   const inline = useInlineVotes();
   useLockVerdictToasts(nameOf);
-  if (!hub || hub.mode !== "hub") return null;
+  // Offline, a ballot could not be sent and the votes may be stale until the next welcome.
+  if (!hub || hub.mode !== "hub" || !hub.connected) return null;
   const open = votes.filter(({ vote }) => vote.deadline > now && !inline.has(vote.id));
   if (!open.length) return null;
   return (

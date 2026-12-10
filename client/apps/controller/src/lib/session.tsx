@@ -17,10 +17,14 @@ import {
 import { createPlayer } from "./player";
 import { applyServerName, findIndexRoom, servers, touchServer, type Server } from "./servers";
 import type { Pattern } from "./patterns";
+import { awaitingPong, heartbeatStep, newHeartbeat, TICK_MS, type HeartbeatState } from "./heartbeat";
+import { serverClock } from "./clock";
+import { masterSession, rotateMasterSession } from "./master-session";
 
 const AGENT = `Hummingbird Master/${APP_VERSION}`;
-const PING_MS = 25_000;
 const BATTERY_MS = 60_000;
+// The server closed this socket because a newer one uses the same master session (a duplicated tab).
+const CLOSE_REPLACED = 4000;
 // Minimum gap between two output frames for the same device.
 const OUTPUT_GAP_MS = 50;
 // After a local change, levels from the server (other masters, or the echo of our own) are ignored this long, so a
@@ -165,7 +169,8 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let batteryTimer: ReturnType<typeof setInterval> | undefined;
-    let ping: ReturnType<typeof setInterval> | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let beat: HeartbeatState = newHeartbeat(Date.now());
     let current: WebSocket | undefined;
     let attempt = 0;
     let terminal = false;
@@ -245,7 +250,7 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
       }
     };
     const resetConnection = () => {
-      clearInterval(ping); ping = undefined;
+      clearInterval(heartbeat); heartbeat = undefined;
       clearInterval(batteryTimer); batteryTimer = undefined;
       reads.failAll("Disconnected");
       player.cancelAll(); clearPending(); devicesRef.current = new Map(); setDetails([]); setBatteries({});
@@ -253,7 +258,10 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
     const schedule = () => {
       if (disposed || retry || terminal) return;
       resetConnection(); setStatus("disconnected");
-      retry = setTimeout(() => { retry = undefined; void connect(); }, Math.min(30000, 1000 * 2 ** attempt++));
+      // Exponential backoff with jitter, so masters cut off together (server restart, shared Wi-Fi) do not all
+      // reconnect in the same instant.
+      const base = Math.min(30000, 1000 * 2 ** attempt++);
+      retry = setTimeout(() => { retry = undefined; void connect(); }, base / 2 + Math.random() * (base / 2));
     };
     // Browsers do not expose an upgrade response's HTTP status. A CORS-enabled
     // endpoint can still explicitly identify a revoked key via an HTTP probe.
@@ -278,18 +286,52 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
       current = ws; socketRef.current = ws;
       let welcomed = false;
       let single = false;
+      let helloAt = Date.now();
+      beat = newHeartbeat(Date.now());
+      // The socket is gone: closed by the server or the network, or given up on by the heartbeat (a half-open socket
+      // whose close event may take minutes). Either way the next connection starts now (after the backoff).
+      const lost = (code: number) => {
+        if (current !== ws) return;
+        socketRef.current = null; current = undefined; lastWelcome.current = null;
+        emit({ type: "closed" });
+        if (disposed) return;
+        if (code === CLOSE_CHANNEL_GONE) {
+          terminal = true; if (retry) clearTimeout(retry);
+          resetConnection(); setLevels({}); setStatus("disconnected"); setUnavailable(true);
+          return;
+        }
+        // Another tab uses this master session (a duplicated tab): continue as a new master.
+        if (code === CLOSE_REPLACED) rotateMasterSession(id);
+        if (!welcomed) void probe(url).then(schedule); else schedule();
+      };
+      clearInterval(heartbeat);
+      heartbeat = setInterval(() => {
+        if (current !== ws) return;
+        const now = Date.now();
+        const step = heartbeatStep(beat, now);
+        if (step === "ping" && ws.readyState === WebSocket.OPEN) {
+          beat.lastPing = now;
+          ws.send(JSON.stringify({ type: "ping" }));
+        } else if (step === "timeout") {
+          lost(1006);
+          ws.close();
+        }
+      }, TICK_MS);
       ws.onopen = () => {
-        ws.send(JSON.stringify({ type: "hello", v: PROTOCOL_VERSION, agent: AGENT }));
-        ping = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" })); }, PING_MS);
+        helloAt = Date.now();
+        ws.send(JSON.stringify({ type: "hello", v: PROTOCOL_VERSION, agent: AGENT, session: masterSession(id) }));
       };
       ws.onmessage = (event: MessageEvent) => {
         if (disposed || current !== ws) return;
+        const receivedAt = Date.now();
+        beat.lastSeen = receivedAt;
         const frame = decodeFrame(event.data);
         if (!frame) return;
         if (!welcomed) {
           const welcome = parseWelcome(frame);
           if (!welcome) return;
-          welcomed = true; attempt = 0;
+          welcomed = true; attempt = 0; beat.ready = true;
+          if (typeof frame.now === "number") serverClock.note(frame.now, helloAt, receivedAt);
           setKind(welcome.kind); setStatus("connected");
           applyDevices(welcome.devices); applyLevels(frame.levels); readBattery();
           batteryTimer = setInterval(() => readBattery(), BATTERY_MS);
@@ -305,6 +347,9 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
           return;
         }
         if (reads.answer(frame)) return;
+        if (frame.type === "pong" && typeof frame.now === "number" && beat.lastPing !== null) {
+          serverClock.note(frame.now, beat.lastPing, receivedAt);
+        }
         if (frame.type === "device.battery") {
           const device = typeof frame.index === "number" && devicesRef.current.get(frame.index);
           const battery = frame.battery;
@@ -336,22 +381,30 @@ export const SessionProvider = ({ id, children }: { id: string; children: ReactN
         }
         emit(frame);
       };
-      ws.onclose = (event: CloseEvent) => {
-        if (current !== ws) return;
-        socketRef.current = null; current = undefined; lastWelcome.current = null;
-        emit({ type: "closed" });
-        if (disposed) return;
-        if (event.code === CLOSE_CHANNEL_GONE) {
-          terminal = true; if (retry) clearTimeout(retry);
-          resetConnection(); setLevels({}); setStatus("disconnected"); setUnavailable(true);
-          return;
-        }
-        if (!welcomed) void probe(url).then(schedule); else schedule();
-      };
+      ws.onclose = (event: CloseEvent) => lost(event.code);
     };
+    // Back on the network, or back in the foreground (where a dead socket is likely after sleep): reconnect now instead
+    // of waiting out the backoff, or check a seemingly open socket with an immediate ping.
+    const wake = () => {
+      if (disposed || terminal || document.visibilityState === "hidden") return;
+      if (retry) {
+        clearTimeout(retry); retry = undefined; attempt = 0;
+        void connect();
+        return;
+      }
+      if (current?.readyState === WebSocket.OPEN && beat.ready && !awaitingPong(beat)) {
+        beat.lastPing = Date.now();
+        current.send(JSON.stringify({ type: "ping" }));
+      }
+    };
+    serverClock.reset();
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
     void connect();
     return () => {
       disposed = true; if (retry) clearTimeout(retry);
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
       const ws = current; current = undefined; socketRef.current = null;
       resetConnection();
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));

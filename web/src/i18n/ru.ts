@@ -70,6 +70,7 @@ export const ru: { [K in keyof typeof en]: Message } = {
   "slaves.devicesCount": "Игрушки {count}",
   "slaves.kick": "Выгнать {name}",
   "slaves.punishing": "Наказание {seconds} с",
+  "slaves.away": "Переподключается…",
 
   "device.fallbackName": "Игрушка",
   "device.sliderLabel": "{device}: {output}",

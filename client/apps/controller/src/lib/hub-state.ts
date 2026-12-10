@@ -1,5 +1,6 @@
 import { serverError, t } from "../i18n";
 import { parseLock, parseOpenRequests, type HubLock } from "./lock-state";
+import { ballotSeqOf } from "./ballot-seq";
 
 // Pure hub model: frame parsing, state reducer and toast text. No DOM, no React.
 // The hub frames arrive on the controller socket (server docs/HUB.md). Timestamps are epoch milliseconds from the server clock.
@@ -22,6 +23,10 @@ export interface HubBridge {
   lock?: HubLock | null;
   /** Temporary-open requests by this slave so far: a permanent mark shown on its card. */
   openRequests?: number;
+  /** Since when (ms) the slave's connection is gone while it may still resume; null or absent when connected. */
+  away?: number | null;
+  /** Seconds left of a punishment paused while the slave is away (it continues on resume), else null or absent. */
+  punishPaused?: number | null;
 }
 export type PhotoPhase = "asking" | "voting" | "verdict";
 export interface HubRequest {
@@ -74,6 +79,38 @@ export interface HubTask {
   /** Proof review, from the upload on; null before. */
   review: TaskReview | null;
 }
+/**
+ * This master's ballots in open votes, as the server counted them (`ballots` frame after the welcome and after each of
+ * its ballots), plus optimistic entries for ballots just sent. A ballot lost with a dead socket disappears at the next
+ * snapshot, so the buttons never show a vote the server does not have.
+ */
+export interface HubBallots {
+  /** Photo request id → approve. */
+  photos: Record<string, boolean>;
+  /** Task id → approve, for the proposal vote. */
+  tasks: Record<string, boolean>;
+  /** Task id → approve, for the proof review. */
+  reviews: Record<string, boolean>;
+  /** Lock vote id → approve (opening/unlock) or seconds (extension). */
+  locks: Record<string, boolean | number>;
+}
+export const emptyBallots = (): HubBallots => ({ photos: {}, tasks: {}, reviews: {}, locks: {} });
+
+/** A ballot this master sent that the server has not answered yet (see lib/ballot-seq.ts). */
+export interface PendingBallot {
+  seq: number;
+  kind: keyof HubBallots;
+  id: string;
+  value: boolean | number;
+}
+
+// What the buttons show: the server's snapshot with the ballots still in flight on top, oldest first.
+const overlayBallots = (confirmed: HubBallots, pending: readonly PendingBallot[]): HubBallots =>
+  pending.reduce<HubBallots>(
+    (ballots, ballot) => ({ ...ballots, [ballot.kind]: { ...ballots[ballot.kind], [ballot.id]: ballot.value } }),
+    confirmed,
+  );
+
 export interface HubModel {
   controller: string | null;
   /** Hub name from the server dashboard. Null before the welcome or when the server does not send it. */
@@ -83,6 +120,11 @@ export interface HubModel {
   bridges: HubBridge[];
   requests: Record<string, HubRequest>;
   tasks: Record<string, HubTask>;
+  /** Shown ballots: `confirmedBallots` with `pendingBallots` on top. */
+  ballots: HubBallots;
+  /** The server's last `ballots` snapshot. */
+  confirmedBallots: HubBallots;
+  pendingBallots: PendingBallot[];
 }
 
 export type HubEvent =
@@ -101,7 +143,14 @@ export type HubEvent =
   | { type: "tasks"; tasks: HubTask[] }
   | { type: "task"; task: HubTask }
   | { type: "task.removed"; id: string }
-  | { type: "error"; message: string }
+  // `seq`: the ballot frame it answers (lib/ballot-seq.ts), or null for the snapshot after the welcome or a proposal.
+  | { type: "ballots"; ballots: HubBallots; seq: number | null }
+  // This master's own ballot, sent (optimistic until the server's snapshot numbered `seq` or later).
+  | { type: "ballot"; seq: number; kind: keyof HubBallots; id: string; value: boolean | number }
+  // The socket closed; open photo requests are replayed after the next welcome.
+  | { type: "closed" }
+  // `ballot`: the refused ballot frame's number, if it was one.
+  | { type: "error"; message: string; ballot?: number }
   | { type: "pong" };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -143,6 +192,9 @@ const parseBridge = (value: unknown): HubBridge | null => {
     // Only set when the server sends them (older servers have no locks).
     ...(value.lock !== undefined ? { lock: parseLock(value.lock) } : {}),
     ...(value.openRequests !== undefined ? { openRequests: parseOpenRequests(value.openRequests) } : {}),
+    // Only set when the server sends them (servers with slave resume).
+    ...(value.away !== undefined ? { away: finite(value.away) } : {}),
+    ...(value.punishPaused !== undefined ? { punishPaused: finite(value.punishPaused) } : {}),
   };
 };
 
@@ -295,9 +347,20 @@ export const parseHubMessage = (raw: unknown): HubEvent | null => {
       const id = text(data.id);
       return id === null ? null : { type: "task.removed", id };
     }
+    case "ballots": {
+      const photos = booleanRecord(data.photos);
+      const tasks = booleanRecord(data.tasks);
+      const reviews = booleanRecord(data.reviews);
+      const locks = lockBallotRecord(data.locks);
+      if (photos === null || tasks === null || reviews === null || locks === null) return null;
+      return { type: "ballots", ballots: { photos, tasks, reviews, locks }, seq: ballotSeqOf(data) };
+    }
+    case "closed":
+      return { type: "closed" };
     case "error": {
       const message = text(data.message);
-      return message === null ? null : { type: "error", message };
+      const ballot = ballotSeqOf(data);
+      return message === null ? null : { type: "error", message, ...(ballot === null ? {} : { ballot }) };
     }
     case "pong":
       return { type: "pong" };
@@ -306,7 +369,29 @@ export const parseHubMessage = (raw: unknown): HubEvent | null => {
   }
 };
 
-export const emptyModel = (): HubModel => ({ controller: null, name: null, description: null, bridges: [], requests: {}, tasks: {} });
+// A missing field (older server) is an empty record.
+const booleanRecord = (value: unknown): Record<string, boolean> | null => {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return null;
+  return Object.values(value).every((entry) => typeof entry === "boolean") ? (value as Record<string, boolean>) : null;
+};
+
+const lockBallotRecord = (value: unknown): Record<string, boolean | number> | null => {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return null;
+  return Object.values(value).every((entry) => typeof entry === "boolean" || finite(entry) !== null)
+    ? (value as Record<string, boolean | number>)
+    : null;
+};
+
+export const emptyModel = (): HubModel => ({
+  controller: null, name: null, description: null, bridges: [], requests: {}, tasks: {},
+  ballots: emptyBallots(), confirmedBallots: emptyBallots(), pendingBallots: [],
+});
+
+const withBallots = (model: HubModel, confirmedBallots: HubBallots, pendingBallots: PendingBallot[]): HubModel => ({
+  ...model, confirmedBallots, pendingBallots, ballots: overlayBallots(confirmedBallots, pendingBallots),
+});
 
 const patchRequest = (model: HubModel, id: string, patch: (request: HubRequest) => HubRequest): HubModel => {
   const current = model.requests[id];
@@ -332,6 +417,10 @@ const applyEvent = (model: HubModel, event: HubEvent, now: number): HubModel => 
         bridges: event.bridges,
         requests: {},
         tasks: {},
+        // The server's `ballots` snapshot follows the welcome. Frames sent on the old socket are gone with it.
+        ballots: emptyBallots(),
+        confirmedBallots: emptyBallots(),
+        pendingBallots: [],
       };
     case "hub.name":
       return { ...model, name: event.name, ...(event.description === undefined ? {} : { description: event.description }) };
@@ -422,7 +511,30 @@ const applyEvent = (model: HubModel, event: HubEvent, now: number): HubModel => 
     }
     case "task.removed":
       return removeTask(model, event.id);
+    case "ballots": {
+      // Everything up to `seq` is in this snapshot; later ballots are still in flight.
+      const seq = event.seq;
+      const pending = seq === null ? model.pendingBallots : model.pendingBallots.filter((ballot) => ballot.seq > seq);
+      return withBallots(model, event.ballots, pending);
+    }
+    case "ballot":
+      return withBallots(model, model.confirmedBallots, [
+        ...model.pendingBallots.filter((ballot) => !(ballot.kind === event.kind && ballot.id === event.id)),
+        { seq: event.seq, kind: event.kind, id: event.id, value: event.value },
+      ]);
+    case "closed":
+      // Votes cannot be cast while offline; the server replays open requests and ballots after the next welcome.
+      // Verdicts still on screen stay until their window ends. Ballots still in flight may be lost with the socket, so
+      // only the server's last snapshot is shown.
+      return {
+        ...withBallots(model, model.confirmedBallots, []),
+        requests: Object.fromEntries(Object.entries(model.requests).filter(([, request]) => request.phase === "verdict")),
+      };
     case "error":
+      // A refused ballot (vote closed, bad value): show the server's state again.
+      return event.ballot === undefined
+        ? model
+        : withBallots(model, model.confirmedBallots, model.pendingBallots.filter((ballot) => ballot.seq !== event.ballot));
     case "pong":
       return model;
   }

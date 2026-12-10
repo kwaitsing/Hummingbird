@@ -70,6 +70,7 @@ export const fr: { [K in keyof typeof en]: Message } = {
   "slaves.devicesCount": "Jouets {count}",
   "slaves.kick": "Expulser {name}",
   "slaves.punishing": "Punition {seconds} s",
+  "slaves.away": "Reconnexion…",
 
   "device.fallbackName": "Jouet",
   "device.sliderLabel": "{device} : {output}",

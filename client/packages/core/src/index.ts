@@ -59,3 +59,4 @@ export {
 } from "./camera";
 export { createWakeLock, useWakeLock, type WakeLock } from "./wakelock";
 export * from "./id";
+export { ServerClock, serverClock, serverNow, type ClockSample } from "./clock";

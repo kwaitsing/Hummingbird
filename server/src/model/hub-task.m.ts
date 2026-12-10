@@ -200,6 +200,19 @@ export const proposeTask = (
 
 export const isTask = (roomState: Room, id: string) => roomState.tasks.has(id);
 
+// This master's ballots on open task votes: proposals (`tasks`) and proof reviews (`reviews`), task id → approve.
+export const taskBallots = (roomState: Room, controllerId: string) => {
+  const tasks: Record<string, boolean> = {};
+  const reviews: Record<string, boolean> = {};
+  for (const task of roomState.tasks.values()) {
+    const proposal = task.votes.get(controllerId);
+    const review = task.reviewVotes.get(controllerId);
+    if (task.status === "voting" && proposal !== undefined) tasks[task.id] = proposal;
+    if (task.status === "review" && review !== undefined) reviews[task.id] = review;
+  }
+  return { tasks, reviews };
+};
+
 // One ballot per controller, re-voting replaces it. While "voting" it is a proposal vote (majority, tie approves);
 // while "review" it is the proof review (veto: any reject fails the task).
 export const castTaskVote = (roomState: Room, controller: Controller, taskId: string, approve: boolean) => {
@@ -215,6 +228,26 @@ export const castTaskVote = (roomState: Room, controller: Controller, taskId: st
   }
   publishTask(roomState, task);
   closeIfDecided(roomState, task);
+};
+
+// The slave is back after being away since `awaySince`: time limits do not run while it is gone, so each open task's
+// due time moves later by the part of the absence after its delivery. The slave gets every delivered task again (its
+// app lost them with the socket, or missed deliveries made meanwhile); masters get the moved ones.
+export const resumeTasks = (roomState: Room, link: Link, awaySince: number) => {
+  const now = Date.now();
+  const tasks = tasksOf(roomState, link).sort((a, b) => a.createdAt - b.createdAt);
+  for (const task of tasks) {
+    const open = task.status === "assigned" || task.status === "acknowledged";
+    if (open && task.due !== null && task.assignedAt !== null) {
+      const shift = now - Math.max(awaySince, task.assignedAt);
+      if (shift > 0) {
+        task.due += shift;
+        task.updatedAt = now;
+        publishTask(roomState, task);
+      }
+    }
+    if (task.status !== "voting" && task.status !== "rejected") send(link.socket, { type: "task", task: bridgeTaskView(task) });
+  }
 };
 
 // A task delivered to this bridge (anything after the proposal vote passed), or undefined.

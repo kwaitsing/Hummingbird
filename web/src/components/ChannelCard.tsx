@@ -52,7 +52,9 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
 
 
   const hub = channel.kind === "hub";
-  const online = channel.link !== null;
+  const online = channel.link !== null && channel.link.away == null;
+  // The slave's connection dropped and it may still resume (the server keeps its place for a grace period).
+  const away = channel.link?.away != null;
   const origin = state?.publicUrl;
   const controllerUrl = buildUrl("controller", channel.controllerKey, origin);
   const deviceUrl = buildUrl("device", channel.deviceKey, origin);
@@ -151,7 +153,7 @@ export const ChannelCard = ({ channel, detail = false, nested = false }: { chann
           </>
         ) : (
           <Chip tone={online ? "ok" : "outline"} title={channel.link?.agent}>
-            {online ? t("channel.online") : t("channel.offline")}
+            {online ? t("channel.online") : away ? t("slaves.away") : t("channel.offline")}
           </Chip>
         )}
         <Chip tone="secondary">{t("channel.mastersCount", { count: channel.controllers.length })}</Chip>

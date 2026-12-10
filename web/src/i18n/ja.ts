@@ -70,6 +70,7 @@ export const ja: { [K in keyof typeof en]: Message } = {
   "slaves.devicesCount": "おもちゃ {count}",
   "slaves.kick": "{name}を退出させる",
   "slaves.punishing": "お仕置き中 {seconds}秒",
+  "slaves.away": "再接続中…",
 
   "device.fallbackName": "おもちゃ",
   "device.sliderLabel": "{device} {output}",

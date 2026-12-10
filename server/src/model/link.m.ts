@@ -43,6 +43,8 @@ export const attachLink = (roomState: Room, socket: Socket, single: boolean) => 
     coverVersion: 0,
     pending: null,
     punishment: null,
+    away: null,
+    pausedPunishMs: 0,
   };
   roomState.links.set(linkKeyOf(link), link);
   link.timer = setTimeout(() => {

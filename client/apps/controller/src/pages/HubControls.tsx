@@ -62,7 +62,9 @@ export const BridgeCard = ({ bridge, src, onOpen }: { bridge: HubBridge; src: st
       <div className="flex w-full items-center gap-3 px-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-xl font-semibold">{bridge.name}</h2>
-          <p className="text-sm text-on-surface-variant">{t("hub.devices", { count: bridge.devices.length })}</p>
+          <p className="text-sm text-on-surface-variant">
+            {bridge.away != null ? t("hub.away") : t("hub.devices", { count: bridge.devices.length })}
+          </p>
         </div>
         {bridge.lock && bridge.lock.state !== "unlocked" && <Icon name="lock" className="size-5 text-on-surface-variant" />}
         <LockMark bridge={bridge} />
@@ -92,6 +94,9 @@ export const BridgeHeader = ({
   const t = useT();
   const punishLeft = bridge.punishing === null ? 0 : Math.ceil((bridge.punishing - now) / 1000);
   const waitLeft = pending ? Math.max(0, Math.ceil((pending.deadline - now) / 1000)) : 0;
+  // The slave's connection dropped; the server keeps its place while it reconnects. Its timers wait for it.
+  const away = bridge.away != null;
+  const paused = bridge.punishPaused ?? 0;
   return (
     // Narrow: cover above the details. Wide (container ≥ 42rem): cover on the left, details beside it.
     <div className="@container">
@@ -105,7 +110,7 @@ export const BridgeHeader = ({
             {t("hub.devices", { count: bridge.devices.length })}
           </p>
         </div>
-        <Button variant="tonal" className="shrink-0 whitespace-nowrap" disabled={pending !== undefined} onClick={onPhoto}>
+        <Button variant="tonal" className="shrink-0 whitespace-nowrap" disabled={pending !== undefined || away} onClick={onPhoto}>
           <Icon name="eye" className="size-5" />
           {t("hub.requestPhoto")}
         </Button>
@@ -113,12 +118,19 @@ export const BridgeHeader = ({
       {bridge.description && (
         <p aria-label={t("hub.description")} className="break-words whitespace-pre-line text-on-surface">{bridge.description}</p>
       )}
-      {(pending || punishLeft > 0) && (
+      {(pending || punishLeft > 0 || away) && (
         <div className="flex flex-wrap items-center gap-2">
+          {away && <Chip tone="outline" small>{t("hub.away")}</Chip>}
           {pending && (
             <Chip tone="sky" small>
               <Icon name="eye" className="size-4" />
-              {pending.phase === "voting" ? t("hub.voting") : t("hub.waiting", { seconds: waitLeft })}
+              {pending.phase === "voting" ? t("hub.voting") : away ? t("hub.waitingPaused") : t("hub.waiting", { seconds: waitLeft })}
+            </Chip>
+          )}
+          {away && paused > 0 && (
+            <Chip tone="error" small>
+              <Icon name="sparkle" className="size-4" />
+              {t("hub.punishPaused", { seconds: paused })}
             </Chip>
           )}
           {punishLeft > 0 && (
@@ -254,15 +266,13 @@ const Countdown = ({ seconds }: { seconds: number }) => {
 };
 
 const PhotoVote = ({ photo, hub, now }: { photo: HubRequest; hub: HubApi; now: number }) => {
-  const [mine, setMine] = useState<boolean | null>(null);
+  // This master's ballot as the server counted it, so it survives a reconnect and a lost vote does not show as cast.
+  const mine = hub.ballots.photos[photo.id] ?? null;
   const t = useT();
   const name = hub.bridges.find((bridge) => bridge.id === photo.bridge)?.name ?? t("hub.slave");
   const voting = photo.phase === "voting";
   const approved = photo.result === "approved";
-  const vote = (approve: boolean) => {
-    setMine(approve);
-    hub.vote(photo.id, approve);
-  };
+  const vote = (approve: boolean) => hub.vote(photo.id, approve);
 
   return (
     <div

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { isInteger, isRecord } from "@misc/guards";
 import { channels } from "@model/channel.m";
 import { configVersion } from "@model/config.m";
 import {
+  allRooms,
   broadcastControllers,
   deviceFor,
   deviceSend,
@@ -26,11 +28,19 @@ import {
   type Socket,
 } from "@model/hub.m";
 import { bridgeViews, channelNameFor } from "@model/hub-view.m";
-import { castVote, DEFAULT_PHOTO_TIMEOUT_SECONDS, recheckPhotoVotes, requestPhoto } from "@model/hub-photo.m";
-import { lockControllerMessage, recheckLockVotes } from "@model/hub-lock.m";
-import { punishVoteControllerLeft, punishVoteMessage, sendPunishVote } from "@model/hub-punish-vote.m";
+import {
+  castVote,
+  DEFAULT_PHOTO_TIMEOUT_SECONDS,
+  photoBallots,
+  recheckPhotoVotes,
+  requestPhoto,
+  sendOpenPhotos,
+} from "@model/hub-photo.m";
+import { lockBallots, lockControllerMessage, recheckLockVotes } from "@model/hub-lock.m";
+import { punishBallots, punishVoteControllerLeft, punishVoteMessage, sendPunishVote } from "@model/hub-punish-vote.m";
 import {
   castTaskVote,
+  taskBallots,
   DEFAULT_TASK_PUNISH_SECONDS,
   isTask,
   MAX_TASK_DURATION_SECONDS,
@@ -48,6 +58,15 @@ const PROTOCOL_VERSION = 1;
 const HANDSHAKE_TIMEOUT_MS = 10000;
 const MAX_AGENT_LENGTH = 128;
 const MAX_INPUT_LENGTH = 128;
+// Optional secret in `hello` that keeps a master's id across reconnects (see masterIdFor).
+const SESSION_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+// The server pings every master at this interval (WebSocket ping; browsers answer it even in background tabs) and
+// drops one that has sent nothing, not even a pong, for CONTROLLER_DEAD_MS: a half-open socket after a network change
+// would otherwise count as a connected master (votes wait for it) until the 120 s idle timeout.
+export const CONTROLLER_PING_MS = 10_000;
+export const CONTROLLER_DEAD_MS = 30_000;
+// Close code for a master connection superseded by a newer one with the same session.
+const CLOSE_REPLACED = 4000;
 
 type ErrorCode = "bad_message" | "not_found" | "unavailable" | "unsupported" | "punished";
 
@@ -229,10 +248,29 @@ const handleTaskPropose = (roomState: Room, controller: Controller, message: Rec
   proposeTask(roomState, controller, message.bridge as string, text as string, duration as number | null, punish as number);
 };
 
+// This master's own ballots in every open vote, as the server counted them. Sent after the welcome and after each of
+// its accepted ballots, so the app shows what the server has (a ballot lost with a dead socket shows as not cast).
+export const ballotsFor = (roomState: Room, controllerId: string) => ({
+  type: "ballots",
+  photos: photoBallots(roomState, controllerId),
+  ...taskBallots(roomState, controllerId),
+  locks: lockBallots(roomState, controllerId),
+  punish: punishBallots(roomState, controllerId),
+});
+
+// `ballot`: the sequence number of the frame that triggered it, when the app numbered its ballot frames. Its optimistic
+// ballots with a higher number were not processed yet and stay shown on top of this snapshot.
+const sendBallots = (roomState: Room, controller: Controller, ballot?: number) =>
+  send(controller.socket, { ...ballotsFor(roomState, controller.id), ...(ballot === undefined ? {} : { ballot }) });
+
+// Frames that cast or replace a ballot (a proposal casts the proposer's approval).
+const BALLOT_TYPES = new Set(["vote", "task.propose", "lock.vote", "punish.vote"]);
+
 const handleMessage = async (roomState: Room, controller: Controller, message: Record<string, unknown>) => {
   switch (message.type) {
     case "ping":
-      send(controller.socket, { type: "pong" });
+      // `now` lets the app correct its countdowns for clock differences (server time, ms).
+      send(controller.socket, { type: "pong", now: Date.now() });
       return;
     case "pong":
     case "error":
@@ -277,12 +315,13 @@ const handleMessage = async (roomState: Room, controller: Controller, message: R
 };
 
 const handleHello = (roomState: Room, controller: Controller, message: Record<string, unknown>) => {
-  const agent = message.agent;
+  const { agent, session } = message;
   if (
     message.type !== "hello" ||
     message.v !== PROTOCOL_VERSION ||
     typeof agent !== "string" ||
-    agent.length > MAX_AGENT_LENGTH
+    agent.length > MAX_AGENT_LENGTH ||
+    (session !== undefined && (typeof session !== "string" || !SESSION_PATTERN.test(session)))
   ) {
     controller.socket.close(4003, "invalid handshake");
     return;
@@ -290,6 +329,10 @@ const handleHello = (roomState: Room, controller: Controller, message: Record<st
   clearTimeout(controller.timer);
   controller.timer = undefined;
   controller.agent = agent;
+  if (typeof session === "string") {
+    controller.id = masterIdFor(roomState.channelId, session);
+    replaceSameMaster(roomState, controller);
+  }
   controller.ready = true;
   const hub = isHub(roomState);
   const channel = channels.get(roomState.channelId);
@@ -298,6 +341,8 @@ const handleHello = (roomState: Room, controller: Controller, message: Record<st
     v: PROTOCOL_VERSION,
     kind: hub ? "hub" : "direct",
     controller: controller.id,
+    // Server time (ms), so the app can correct its countdowns for clock differences.
+    now: Date.now(),
     config: configVersion,
     devices: deviceViews(roomState),
     // Current output levels, so every master's sliders show the same state (then `level` / `levels` frames).
@@ -313,6 +358,27 @@ const handleHello = (roomState: Room, controller: Controller, message: Record<st
   send(controller.socket, { type: "tasks", tasks: taskViews(roomState) });
   // A running punishment vote, so late joiners can still vote.
   sendPunishVote(roomState, controller);
+  // Open photo requests and their votes, so a master who (re)connects mid-request can still vote.
+  sendOpenPhotos(roomState, controller);
+  // Ballots this master already cast (under the same session before a reconnect).
+  sendBallots(roomState, controller);
+};
+
+// A master's public id, derived from its secret session and the channel: stable across reconnects, the same session on
+// another channel gives an unrelated id, and the id other masters see cannot be turned back into the session.
+export const masterIdFor = (channelId: string, session: string) =>
+  createHash("sha256").update(`${channelId}\n${session}`).digest("hex").slice(0, 32);
+
+// Removes the room's other connection with this master's id: usually the half-open socket the app gave up on before
+// reconnecting. Its ballots carry over, since they are keyed by the id. No vote recheck: the master is still present.
+const replaceSameMaster = (roomState: Room, controller: Controller) => {
+  for (const other of [...roomState.controllers]) {
+    if (other === controller || other.id !== controller.id) continue;
+    clearTimeout(other.timer);
+    roomState.controllers.delete(other);
+    unsubscribeAll(roomState, other);
+    other.socket.close(CLOSE_REPLACED, "replaced");
+  }
 };
 
 const controllerFor = (roomState: Room, socket: Socket) =>
@@ -327,6 +393,7 @@ export const openController = (channelId: string, socket: Socket) => {
     connectedAt: Date.now(),
     ready: false,
     subscriptions: new Set(),
+    lastSeen: Date.now(),
   };
   controller.timer = setTimeout(() => {
     if (!controller.ready && roomState.controllers.has(controller)) socket.close(4001, "handshake timeout");
@@ -352,10 +419,38 @@ export const closeController = (channelId: string, socket: Socket) => {
   dropEmptyRoom(channelId, roomState);
 };
 
+// A WebSocket pong from a master: it is still there, even if its app is in the background and sends nothing itself.
+export const controllerPong = (channelId: string, socket: Socket) => {
+  const roomState = getRoom(channelId);
+  const controller = roomState && controllerFor(roomState, socket);
+  if (controller) controller.lastSeen = Date.now();
+};
+
+// Runs every CONTROLLER_PING_MS: drops masters silent for CONTROLLER_DEAD_MS at once (so votes stop waiting for them
+// and the others resolve), and pings the rest. Returns how many were dropped.
+export const sweepControllers = (now = Date.now()) => {
+  let dropped = 0;
+  for (const roomState of allRooms()) {
+    for (const controller of [...roomState.controllers]) {
+      if (now - controller.lastSeen < CONTROLLER_DEAD_MS) {
+        controller.socket.ping?.();
+        continue;
+      }
+      dropped++;
+      // The close event of a dead socket may come much later; forget the master now. Its later close finds nothing.
+      closeController(roomState.channelId, controller.socket);
+      if (controller.socket.terminate) controller.socket.terminate();
+      else controller.socket.close(1001, "timeout");
+    }
+  }
+  return dropped;
+};
+
 export const controllerMessage = async (channelId: string, socket: Socket, raw: unknown) => {
   const roomState = getRoom(channelId);
   const controller = roomState && controllerFor(roomState, socket);
   if (!roomState || !controller) return;
+  controller.lastSeen = Date.now();
 
   let parsed: unknown = raw;
   if (typeof raw === "string") {
@@ -378,6 +473,7 @@ export const controllerMessage = async (channelId: string, socket: Socket, raw: 
 
   try {
     await handleMessage(roomState, controller, parsed);
+    if (BALLOT_TYPES.has(parsed.type)) sendBallots(roomState, controller, isInteger(parsed.ballot) ? parsed.ballot : undefined);
   } catch (error) {
     const code = error instanceof ControlError ? error.code : "bad_message";
     send(socket, {
@@ -386,6 +482,8 @@ export const controllerMessage = async (channelId: string, socket: Socket, raw: 
       message: error instanceof Error ? error.message : String(error),
       ref: parsed.type,
       ...(isInteger(parsed.req) ? { req: parsed.req } : {}),
+      // A refused ballot frame: its optimistic ballot is void.
+      ...(isInteger(parsed.ballot) ? { ballot: parsed.ballot } : {}),
     });
   }
 };
