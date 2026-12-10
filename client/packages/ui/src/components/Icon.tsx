@@ -159,6 +159,12 @@ const GLYPHS = {
       <path d="M14.9 9.2v1.9H13M9.1 17.2v-1.9H11" />
     </>
   ),
+  timer: (
+    <>
+      <circle cx="12" cy="13.5" r="7.5" />
+      <path d="M12 13.5V9.5M9.5 2.5h5M18.5 6.5l1.5-1.5" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof GLYPHS;

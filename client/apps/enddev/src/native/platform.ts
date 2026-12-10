@@ -23,6 +23,15 @@ export interface KeepAlivePlugin {
 
 export const KeepAlive = registerPlugin<KeepAlivePlugin>("KeepAlive");
 
+// Native volume/camera key interception for Bluetooth shutter remotes (Java: ShutterKeysPlugin).
+export interface ShutterKeysPlugin {
+  enable(): Promise<void>;
+  disable(): Promise<void>;
+  addListener(event: "press", listener: () => void): Promise<PluginListenerHandle>;
+}
+
+export const ShutterKeys = registerPlugin<ShutterKeysPlugin>("ShutterKeys");
+
 export type Sleep = (ms: number) => Promise<void>;
 export const jsSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

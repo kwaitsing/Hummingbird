@@ -54,12 +54,32 @@ ensure_volume() {
     sh -c "chown $UID_GID /gradle && chmod 0755 /gradle"
 }
 
+# The host uid/gid usually has no entry in the image's /etc/passwd, and Node's os.userInfo() (used by the
+# Capacitor CLI) throws ENOENT without one. Mount copies of the image's passwd/group with the caller added.
+IDENTITY_DIR=
+ensure_identity() {
+  [[ -z $IDENTITY_DIR ]] || return 0
+  IDENTITY_DIR=$(mktemp -d)
+  trap 'rm -rf -- "$IDENTITY_DIR"' EXIT
+  local uid=${UID_GID%%:*} gid=${UID_GID##*:}
+  docker run --rm "$HB_ANDROID_IMAGE" cat /etc/passwd > "$IDENTITY_DIR/passwd"
+  docker run --rm "$HB_ANDROID_IMAGE" cat /etc/group > "$IDENTITY_DIR/group"
+  grep -q "^[^:]*:[^:]*:$uid:" "$IDENTITY_DIR/passwd" \
+    || printf 'builder:x:%s:%s:builder:/tmp/home:/bin/bash\n' "$uid" "$gid" >> "$IDENTITY_DIR/passwd"
+  grep -q "^[^:]*:[^:]*:$gid:" "$IDENTITY_DIR/group" \
+    || printf 'builder:x:%s:\n' "$gid" >> "$IDENTITY_DIR/group"
+  chmod 644 -- "$IDENTITY_DIR/passwd" "$IDENTITY_DIR/group"
+}
+
 # docker run with the repo at /src as the host user, so created files belong to the caller.
 run() {
   local -a tty=()
   if [[ -t 0 && -t 1 ]]; then tty=(-it); fi
+  ensure_identity
   docker run --rm "${tty[@]}" --name "hb-android-$$" \
     --user "$UID_GID" \
+    -v "$IDENTITY_DIR/passwd:/etc/passwd:ro" \
+    -v "$IDENTITY_DIR/group:/etc/group:ro" \
     -e HOME=/tmp/home \
     -v "$ROOT:/src" \
     -v "$VOLUME:/gradle" \
