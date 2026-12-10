@@ -7,13 +7,16 @@ import { CameraView } from "./CameraView";
 import { useT } from "../i18n";
 
 // Full-screen request for a photo from this bridge. Shows the countdown to the deadline, a viewfinder (or a
-// file-capture fallback without camera access), a preview with Send / Retake, and a prominent Refuse.
+// file-capture fallback without camera access), a button to pick an existing photo instead, a preview with
+// Send / Retake, and a prominent Refuse.
 export const PhotoRequestSheet = ({ hub, request }: { hub: Hub; request: PhotoRequest }) => {
   const t = useT();
   const now = useNow(250);
   const [preview, setPreview] = useState<Blob | null>(null);
   const [camera, setCamera] = useState(cameraSupported);
   const captureInput = useRef<HTMLInputElement>(null);
+  // Picks an existing photo (gallery or files) instead of taking one; same preview and upload as a capture.
+  const pickInput = useRef<HTMLInputElement>(null);
   const previewUrl = useObjectUrl(preview);
   const seconds = Math.max(0, Math.ceil((request.deadline - now) / 1000));
   const expired = seconds <= 0;
@@ -58,6 +61,7 @@ export const PhotoRequestSheet = ({ hub, request }: { hub: Hub; request: PhotoRe
           </div>
         )}
         <input ref={captureInput} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+        <input ref={pickInput} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
 
       {!request.sent && (
@@ -71,7 +75,11 @@ export const PhotoRequestSheet = ({ hub, request }: { hub: Hub; request: PhotoRe
                 {request.sending ? t("sending") : t("send")}
               </Button>
             </div>
-          ) : null}
+          ) : (
+            <Button variant="tonal" block className="h-14" disabled={request.sending || expired} onClick={() => pickInput.current?.click()}>
+              <Icon name="upload" className="size-5" /> {t("pick")}
+            </Button>
+          )}
           <Button variant="errorTonal" block className="h-16 text-lg" disabled={request.sending} onClick={() => hub.refuse()}>
             <Icon name="close" className="size-6" /> {t("refuse")}
           </Button>

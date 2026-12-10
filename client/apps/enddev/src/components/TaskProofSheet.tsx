@@ -7,12 +7,15 @@ import { CameraView } from "./CameraView";
 import { useT } from "../i18n";
 
 // Full-screen proof photo for finishing a task: a viewfinder (or the same file-capture fallback as photo requests
-// when the camera is unavailable), then a preview with Retake / Send. Sending the photo is what marks the task done.
+// when the camera is unavailable) or an existing photo picked from the gallery, then a preview with Retake / Send.
+// Sending the photo is what marks the task done.
 export const TaskProofSheet = ({ hub, task, onClose }: { hub: Hub; task: SlaveTask; onClose: () => void }) => {
   const t = useT();
   const [preview, setPreview] = useState<Blob | null>(null);
   const [camera, setCamera] = useState(cameraSupported);
   const captureInput = useRef<HTMLInputElement>(null);
+  // Picks an existing photo (gallery or files) instead of taking one; same preview and upload as a capture.
+  const pickInput = useRef<HTMLInputElement>(null);
   const previewUrl = useObjectUrl(preview);
   const cameraFailed = useCallback(() => setCamera(false), []);
   const sending = hub.finishing === task.id;
@@ -50,10 +53,11 @@ export const TaskProofSheet = ({ hub, task, onClose }: { hub: Hub; task: SlaveTa
           </div>
         )}
         <input ref={captureInput} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+        <input ref={pickInput} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
 
       <div className="flex flex-col gap-3">
-        {preview && (
+        {preview ? (
           <div className="grid grid-cols-2 gap-3">
             <Button variant="tonal" block className="h-14" disabled={sending} onClick={() => setPreview(null)}>
               {t("retake")}
@@ -62,6 +66,10 @@ export const TaskProofSheet = ({ hub, task, onClose }: { hub: Hub; task: SlaveTa
               {sending ? t("sending") : t("send")}
             </Button>
           </div>
+        ) : (
+          <Button variant="tonal" block className="h-14" disabled={sending} onClick={() => pickInput.current?.click()}>
+            <Icon name="upload" className="size-5" /> {t("pick")}
+          </Button>
         )}
         <Button variant="text" block disabled={sending} onClick={onClose}>
           {t("cancel")}
